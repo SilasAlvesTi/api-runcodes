@@ -1,0 +1,99 @@
+@baseUrl = http://localhost:8000/api/v1
+@apiKey = dev-api-key
+
+@teacherId = professor-demo
+@studentId = aluno-demo
+@activityId = atividade-soma-demo
+@testCaseId = caso-soma-1
+@submissionId = submissao-soma-1
+
+### 1. Health
+GET {{baseUrl}}/health/
+
+### 2. Preparar storage local
+POST {{baseUrl}}/system/storage/setup/
+X-API-Key: {{apiKey}}
+
+### 3. Listar linguagens disponiveis
+GET {{baseUrl}}/languages/
+X-API-Key: {{apiKey}}
+
+### 4. Criar professor
+# @name createTeacher
+POST {{baseUrl}}/participants/
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "external_id": "{{teacherId}}",
+  "display_name": "Professor Demo",
+  "role": "teacher"
+}
+
+### 5. Criar aluno
+# @name createStudent
+POST {{baseUrl}}/participants/
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "external_id": "{{studentId}}",
+  "display_name": "Aluno Demo",
+  "role": "student"
+}
+
+### 6. Criar atividade generica
+# @name createActivity
+POST {{baseUrl}}/activities/
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "external_id": "{{activityId}}",
+  "title": "Soma de dois numeros",
+  "description": "Leia dois inteiros e imprima a soma.",
+  "language": "python3",
+  "starts_at": "2026-08-23T00:00:00-03:00",
+  "ends_at": "2026-12-31T23:59:59-03:00",
+  "creator_id": "{{teacherId}}"
+}
+
+### 7. Consultar atividade
+GET {{baseUrl}}/activities/{{activityId}}/
+X-API-Key: {{apiKey}}
+
+### 8. Criar caso de teste
+# @name createTestCase
+POST {{baseUrl}}/activities/{{activityId}}/test-cases/
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "external_id": "{{testCaseId}}",
+  "input": "2 3\n",
+  "expected_output": "5\n",
+  "timeout_seconds": 5,
+  "show_input": true,
+  "show_expected_output": true,
+  "show_user_output": true
+}
+
+### 9. Submeter codigo-fonte
+# @name createSubmission
+POST {{baseUrl}}/submissions/
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "external_id": "{{submissionId}}",
+  "activity_id": "{{activityId}}",
+  "participant_id": "{{studentId}}",
+  "filename": "main.py",
+  "source_code": "a, b = map(int, input().split())\nprint(a + b)\n"
+}
+
+### 10. Consultar resultado
+# Logo apos submeter, pode aparecer em fila/processando.
+# Aguarde alguns segundos e envie novamente para ver score/status final.
+GET {{baseUrl}}/submissions/{{submissionId}}/
+X-API-Key: {{apiKey}}

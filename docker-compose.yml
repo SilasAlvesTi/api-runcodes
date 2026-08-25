@@ -1,0 +1,83 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      TZ: "America/Sao_Paulo"
+      DJANGO_DEBUG: "1"
+      DJANGO_SECRET_KEY: local-dev-secret-key
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,0.0.0.0,api
+      RUNCODES_RATE_LIMIT_CLIENT: 120/min
+      RUNCODES_RATE_LIMIT_SUBMISSIONS: 20/min
+      RUNCODES_DB_HOST: database
+      RUNCODES_DB_PORT: "5432"
+      RUNCODES_DB_USERNAME: runcodes
+      RUNCODES_DB_PASSWORD: asdasd33
+      RUNCODES_DB_DATABASE: runcodes
+      RUNCODES_DB_SCHEMA: public
+      RUNCODES_S3_ENDPOINT: http://seaweed:8333
+      RUNCODES_S3_REGION: sa-east-1
+      RUNCODES_S3_CREDENTIALS_KEY: test_key
+      RUNCODES_S3_CREDENTIALS_SECRET: test_secret
+      RUNCODES_S3_BUCKET_PREFIX: runcodes
+    depends_on:
+      - database
+      - seaweed
+    networks:
+      - runcodes-api-net
+
+  rcc:
+    image: ghcr.io/runcodes-icmc/compiler-engine:latest
+    restart: unless-stopped
+    environment:
+      TZ: "America/Sao_Paulo"
+      RUNCODES_DB_HOST: database
+      RUNCODES_DB_PORT: "5432"
+      RUNCODES_DB_USERNAME: runcodes
+      RUNCODES_DB_PASSWORD: asdasd33
+      RUNCODES_DB_DATABASE: runcodes
+      RUNCODES_S3_ENDPOINT: http://seaweed:8333
+      RUNCODES_S3_REGION: sa-east-1
+      RUNCODES_S3_CREDENTIALS_KEY: test_key
+      RUNCODES_S3_CREDENTIALS_SECRET: test_secret
+      RUNCODES_S3_BUCKET_PREFIX: runcodes
+      RUNCODES_COMPILER_EXEC_DIR: /exec
+      RUNCODES_COMPILER_EXEC_DIR_REMOTE: ${PWD}/exec
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./exec:/exec
+    depends_on:
+      - database
+      - seaweed
+    networks:
+      - runcodes-api-net
+
+  database:
+    image: ghcr.io/runcodes-icmc/database:1.8-development
+    restart: unless-stopped
+    environment:
+      TZ: "America/Sao_Paulo"
+      POSTGRES_PASSWORD: secret_password
+    volumes:
+      - runcodes-api-db-vol:/var/lib/postgresql/data
+    networks:
+      - runcodes-api-net
+
+  seaweed:
+    image: chrislusf/seaweedfs:3.47
+    command: server -s3 -volume.max=50 -dir="/data" -master.volumeSizeLimitMB=256 -ip=seaweed -ip.bind=0.0.0.0
+    ports:
+      - "8333:8333"
+    volumes:
+      - runcodes-api-seaweed-vol:/data
+    networks:
+      - runcodes-api-net
+
+networks:
+  runcodes-api-net:
+
+volumes:
+  runcodes-api-db-vol:
+  runcodes-api-seaweed-vol:
