@@ -1,0 +1,49 @@
+services:
+  app:
+    build: ../server
+    restart: unless-stopped
+    environment:
+      TZ: "America/Sao_Paulo"
+      RUNCODES_PROFILE: development
+      RUNCODES_DOMAIN: http://localhost:8080
+      RUNCODES_S3_ENDPOINT: http://seaweed:8333
+      RUNCODES_S3_PUBLIC_ENDPOINT: http://localhost:8333
+      RUNCODES_S3_REGION: sa-east-1
+      RUNCODES_S3_CREDENTIALS_KEY: test_key
+      RUNCODES_S3_CREDENTIALS_SECRET: test_secret
+      RUNCODES_S3_BUCKET_PREFIX: runcodes
+      RUNCODES_DB_HOST: database
+      RUNCODES_DB_PORT: "5432"
+      RUNCODES_DB_USERNAME: runcodes
+      RUNCODES_DB_PASSWORD: asdasd33
+      RUNCODES_DB_DATABASE: runcodes
+      RUNCODES_DB_SCHEMA: public
+      RUNCODES_REDIS_HOST: redis
+      RUNCODES_REDIS_PORT: "6379"
+      RUNCODES_SECURITY_SALT: 75581170ffc0cc5ae2d7c2823fe21d6a77bbefb90d141c2765d37ab24f7702dc
+      RUNCODES_SECURITY_CIPHER_SEED: "15146846548146846454685"
+    depends_on:
+      - database
+      - seaweed
+      - redis
+    networks:
+      - runcodes-api-net
+
+  caddy:
+    image: caddy:alpine
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ../server/config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../server/src/app/webroot:/srv/public:ro
+    depends_on:
+      - app
+    networks:
+      - runcodes-api-net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks:
+      - runcodes-api-net

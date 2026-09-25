@@ -51,7 +51,7 @@ USE_TZ = False
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
-    "DEFAULT_PERMISSION_CLASSES": ["core.auth.HasApiKey"],
+    "DEFAULT_PERMISSION_CLASSES": ["core.auth.HasApiKey", "core.auth.HasTeacherToken"],
     "DEFAULT_THROTTLE_CLASSES": ["core.throttles.ClientRateThrottle"],
     "DEFAULT_THROTTLE_RATES": {
         "client": os.environ.get("RUNCODES_RATE_LIMIT_CLIENT", "120/min"),
@@ -64,6 +64,7 @@ REST_FRAMEWORK = {
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "1") == "1"
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-api-key",
+    "x-teacher-token",
 ]
 
 RUNCODES_S3_ENDPOINT = os.environ.get("RUNCODES_S3_ENDPOINT", "http://seaweed:8333")

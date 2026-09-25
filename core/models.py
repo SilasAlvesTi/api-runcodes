@@ -22,6 +22,18 @@ class User(LegacyModel):
         db_table = "users"
 
 
+class University(LegacyModel):
+    id = models.AutoField(primary_key=True)
+    abbreviation = models.CharField(max_length=20)
+    name = models.CharField(max_length=210)
+    student_identifier_text = models.CharField(max_length=40, null=True)
+    type = models.IntegerField(default=1)
+    state = models.CharField(max_length=5, default="BR")
+
+    class Meta(LegacyModel.Meta):
+        db_table = "universities"
+
+
 class Course(LegacyModel):
     id = models.AutoField(primary_key=True)
     code = models.CharField(max_length=16)
@@ -196,10 +208,28 @@ class ApiClient(models.Model):
     name = models.CharField(max_length=255)
     api_key_hash = models.CharField(max_length=64, unique=True)
     active = models.BooleanField(default=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "api_clients"
+
+
+class TeacherPlatformCredential(models.Model):
+    """Delegated bearer credential: one Run.codes professor authorizes one API platform."""
+
+    platform = models.ForeignKey(ApiClient, db_column="platform_id", on_delete=models.CASCADE)
+    teacher_email = models.CharField(max_length=255, db_index=True)
+    label = models.CharField(max_length=255, blank=True)
+    token_hash = models.CharField(max_length=64, unique=True)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "integration_teacher_credentials"
+        ordering = ["-created_at"]
 
 
 class ApiParticipant(models.Model):
@@ -212,6 +242,7 @@ class ApiParticipant(models.Model):
     )
 
     client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    university = models.ForeignKey("ApiUniversity", on_delete=models.PROTECT)
     external_id = models.CharField(max_length=255)
     display_name = models.CharField(max_length=255)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES)
@@ -225,8 +256,89 @@ class ApiParticipant(models.Model):
         ]
 
 
+class ApiUniversity(models.Model):
+    client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    external_id = models.CharField(max_length=255)
+    legacy_university_id = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "api_universities"
+        constraints = [
+            models.UniqueConstraint(fields=["client", "external_id"], name="unique_api_university_per_client"),
+        ]
+
+    @property
+    def legacy_university(self):
+        return University.objects.get(id=self.legacy_university_id)
+
+
+class ApiCourse(models.Model):
+    client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    university = models.ForeignKey(ApiUniversity, on_delete=models.CASCADE)
+    external_id = models.CharField(max_length=255)
+    legacy_course_id = models.IntegerField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "api_courses"
+        constraints = [
+            models.UniqueConstraint(fields=["client", "external_id"], name="unique_api_course_per_client"),
+        ]
+
+    @property
+    def legacy_course(self):
+        return Course.objects.get(id=self.legacy_course_id)
+
+
+class ApiClass(models.Model):
+    client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    course = models.ForeignKey(ApiCourse, on_delete=models.CASCADE)
+    external_id = models.CharField(max_length=255)
+    legacy_offering_id = models.IntegerField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "api_classes"
+        constraints = [
+            models.UniqueConstraint(fields=["client", "external_id"], name="unique_api_class_per_client"),
+        ]
+
+    @property
+    def legacy_offering(self):
+        return Offering.objects.get(id=self.legacy_offering_id)
+
+
+class ApiEnrollment(models.Model):
+    ROLE_STUDENT = "student"
+    ROLE_ASSISTANT = "assistant"
+    ROLE_TEACHER = "teacher"
+
+    ROLE_CHOICES = (
+        (ROLE_STUDENT, "Student"),
+        (ROLE_ASSISTANT, "Assistant"),
+        (ROLE_TEACHER, "Teacher"),
+    )
+
+    client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    classroom = models.ForeignKey(ApiClass, on_delete=models.CASCADE)
+    participant = models.ForeignKey(ApiParticipant, on_delete=models.CASCADE)
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES)
+    legacy_enrollment_id = models.IntegerField(unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "api_enrollments"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["classroom", "participant"], name="unique_api_enrollment_per_class_participant"
+            ),
+        ]
+
+
 class ApiActivity(models.Model):
     client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
+    classroom = models.ForeignKey(ApiClass, on_delete=models.CASCADE)
     external_id = models.CharField(max_length=255)
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
@@ -234,8 +346,6 @@ class ApiActivity(models.Model):
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     creator = models.ForeignKey(ApiParticipant, null=True, blank=True, on_delete=models.SET_NULL)
-    legacy_course_id = models.IntegerField()
-    legacy_offering_id = models.IntegerField()
     legacy_exercise_id = models.IntegerField(unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

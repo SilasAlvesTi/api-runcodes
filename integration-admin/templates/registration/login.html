@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Entrar · Integrações Run.codes{% endblock %}
+{% block content %}
+<section class="login-card">
+  <img class="login-logo" src="/static/nupreds-logo.svg" alt="NUPREDS">
+  <div style="display:flex;align-items:center;gap:8px;margin:-8px 0 22px;color:#4a6577;font-size:13px">
+    <span>Projeto acadêmico integrado ao</span><img src="/static/runcodes-logo.svg" alt="Run.codes" style="width:25px;height:25px;border-radius:5px"><strong>run.codes</strong>
+  </div>
+  <div class="eyebrow">PAINEL ADMINISTRATIVO</div>
+  <h1>Integrações do Run.codes</h1>
+  <p>Administre as plataformas parceiras e as credenciais delegadas por professores.</p>
+  <form method="post">{% csrf_token %}
+    {{ form.non_field_errors }}
+    <label>Usuário {{ form.username }}</label>
+    <label>Senha {{ form.password }}</label>
+    <button type="submit">Entrar no painel</button>
+  </form>
+</section>
+{% endblock %}

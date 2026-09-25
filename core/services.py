@@ -1,5 +1,6 @@
 import hashlib
 import time
+import unicodedata
 from pathlib import Path
 
 import boto3
@@ -9,6 +10,11 @@ from django.conf import settings
 
 
 COMPILABLE_EXERCISE_TYPES = {0, 2}
+
+
+def ascii_metadata(value):
+    """S3 user metadata accepts only ASCII; keep display data unchanged in the database."""
+    return unicodedata.normalize("NFKD", str(value)).encode("ascii", "ignore").decode("ascii")
 
 
 class StorageService:
@@ -85,7 +91,7 @@ class StorageService:
 
         metadata = {
             "Offering": str(exercise.offering_id),
-            "ExerciseTitle": exercise.title,
+            "ExerciseTitle": ascii_metadata(exercise.title),
             "CommitId": str(commit.id),
             "CommitDateTime": str(commit.commit_time),
             "User": commit.user_email,

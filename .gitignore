@@ -1,0 +1,8 @@
+# Materiais locais de apoio, documentação de trabalho e demonstrações.
+/materiais/
+
+# Arquivos de execução e caches locais.
+/exec/
+__pycache__/
+*.py[cod]
+.env

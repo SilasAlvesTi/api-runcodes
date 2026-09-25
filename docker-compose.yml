@@ -75,6 +75,46 @@ services:
     networks:
       - runcodes-api-net
 
+  test-platform:
+    build: ./materiais/test-platform
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    environment:
+      FCTOOL_API_URL: http://api:8000/api/v1
+      FCTOOL_API_KEY: dev-api-key
+      FCTOOL_SESSION_SECRET: local-fctool-session-secret
+    depends_on:
+      - api
+    networks:
+      - runcodes-api-net
+
+  integration-admin:
+    build:
+      context: ..
+      dockerfile: api/integration-admin/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8082:8000"
+    environment:
+      TZ: "America/Sao_Paulo"
+      DASHBOARD_DEBUG: "1"
+      DASHBOARD_SECRET_KEY: local-dashboard-secret-key
+      DASHBOARD_ALLOWED_HOSTS: localhost,127.0.0.1,0.0.0.0,integration-admin
+      DASHBOARD_ADMIN_USERNAME: admin
+      DASHBOARD_ADMIN_PASSWORD: Admin123!
+      RUNCODES_DB_HOST: database
+      RUNCODES_DB_PORT: "5432"
+      RUNCODES_DB_USERNAME: runcodes
+      RUNCODES_DB_PASSWORD: asdasd33
+      RUNCODES_DB_DATABASE: runcodes
+      RUNCODES_DB_SCHEMA: public
+    depends_on:
+      - database
+      - api
+    networks:
+      - runcodes-api-net
+
 networks:
   runcodes-api-net:
 
