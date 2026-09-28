@@ -45,11 +45,7 @@ class TeacherCredentialForm(forms.Form):
 
     def clean_teacher_email(self):
         email = self.cleaned_data["teacher_email"].strip().lower()
-        teacher = LegacyUser.objects.filter(email=email).first()
-        if not teacher:
-            raise forms.ValidationError("Não existe uma conta com este e-mail no Run.codes.")
-        if not teacher.confirmed:
-            raise forms.ValidationError("A conta do professor ainda não confirmou o e-mail.")
-        if teacher.type < 2:
-            raise forms.ValidationError("Esta conta não possui perfil de professor no Run.codes.")
-        return email
+        teacher = LegacyUser.objects.filter(email__iexact=email, confirmed=True, type=2).first()
+        if teacher is None:
+            raise forms.ValidationError("Não há professor confirmado no Run.codes com este e-mail.")
+        return teacher.email

@@ -28,6 +28,7 @@ class StorageService:
             config=Config(s3={"addressing_style": "path"}),
         )
         self.bucket_prefix = settings.RUNCODES_S3_BUCKET_PREFIX
+        self.ensure_buckets()
 
     @property
     def commits_bucket(self):

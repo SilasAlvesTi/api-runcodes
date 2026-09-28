@@ -78,6 +78,8 @@ def platform_detail(request, platform_id):
             "credentials": credentials,
             "token_form": PlatformTokenForm(initial={"expires_at": platform.expires_at}),
             "teacher_form": TeacherCredentialForm(),
+            "issued_token": request.session.pop("issued_token", None),
+            "issued_token_title": request.session.pop("issued_token_title", None),
         },
     )
 
@@ -108,7 +110,7 @@ def rotate_platform_token(request, platform_id):
     platform.save(update_fields=["api_key_hash", "expires_at", "active"])
     reveal_token(request, token, "Nova chave da plataforma {}".format(platform.name))
     messages.success(request, "A chave anterior foi revogada e a nova chave foi emitida.")
-    return redirect("home")
+    return redirect("platform-detail", platform_id=platform.id)
 
 
 @login_required
@@ -116,28 +118,25 @@ def create_teacher_credential(request, platform_id):
     platform = get_object_or_404(Platform, id=platform_id)
     if request.method != "POST":
         return redirect("platform-detail", platform_id=platform.id)
-    if not platform.active or platform.is_expired:
-        messages.error(request, "Não é possível emitir credenciais para uma plataforma inativa ou expirada.")
-        return redirect("platform-detail", platform_id=platform.id)
     form = TeacherCredentialForm(request.POST)
     if not form.is_valid():
-        messages.error(request, "Não foi possível emitir a credencial. Verifique os dados informados.")
+        messages.error(request, "Não foi possível emitir a credencial. Verifique o professor informado.")
         return redirect("platform-detail", platform_id=platform.id)
+    teacher = LegacyUser.objects.get(email=form.cleaned_data["teacher_email"])
     token = new_token("rc_teacher")
-    email = form.cleaned_data["teacher_email"]
     with transaction.atomic():
-        TeacherCredential.objects.filter(platform_id=platform.id, teacher_email=email, active=True).update(
+        TeacherCredential.objects.filter(platform_id=platform.id, teacher_email=teacher.email, active=True).update(
             active=False, revoked_at=timezone.now()
         )
         TeacherCredential.objects.create(
             platform_id=platform.id,
-            teacher_email=email,
+            teacher_email=teacher.email,
             label=form.cleaned_data["label"].strip(),
             token_hash=hash_token(token),
         )
-    reveal_token(request, token, "Credencial do professor {} para {}".format(email, platform.name))
+    reveal_token(request, token, "Credencial de {} para {}".format(teacher.name, platform.name))
     messages.success(request, "Credencial emitida. Uma credencial anterior deste professor nesta plataforma foi revogada.")
-    return redirect("home")
+    return redirect("platform-detail", platform_id=platform.id)
 
 
 @login_required

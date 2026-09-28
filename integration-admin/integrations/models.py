@@ -40,7 +40,7 @@ class LegacyUser(models.Model):
 
     @property
     def is_professor(self):
-        return self.confirmed and self.type >= 2
+        return self.confirmed and self.type == 2
 
 
 class TeacherCredential(models.Model):

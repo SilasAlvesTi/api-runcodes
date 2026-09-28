@@ -2,7 +2,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.permissions import BasePermission
 
-from .models import ApiClient, TeacherPlatformCredential, User
+from .models import ApiClient, Enrollment, TeacherPlatformCredential, User
 from .security import hash_api_key
 
 
@@ -53,7 +53,7 @@ class HasTeacherToken(BasePermission):
         if credential is None:
             return False
         teacher = User.objects.filter(
-            email__iexact=credential.teacher_email, confirmed=True, type__gte=2
+            email__iexact=credential.teacher_email, confirmed=True, type=Enrollment.ROLE_PROFESSOR
         ).first()
         if teacher is None:
             return False

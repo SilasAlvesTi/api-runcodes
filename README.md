@@ -1,12 +1,12 @@
 # Run.codes Evaluation API
 
-Servico REST de correcao automatica para plataformas educacionais. Ele usa o banco legado do Run.codes, SeaweedFS e o `compiler-engine`, mas registra dados na mesma hierarquia que o portal administrativo exibe:
+Servico REST de correcao automatica para plataformas educacionais. Ele usa o banco legado do Run.codes, SeaweedFS e o `compiler-engine`, preservando a hierarquia institucional que o portal administrativo exibe:
 
 ```text
 Universidade -> Disciplina -> Turma -> Matricula -> Atividade -> Submissao
 ```
 
-O objetivo e que os recursos criados por uma plataforma aparecam no site do Run.codes como estrutura institucional real, sem alterar as tabelas legadas.
+Universidade, disciplina e turma sao criadas no Run.codes. A plataforma vincula uma turma real, cria exercicios nela e envia submissões.
 
 ## Executar localmente
 
@@ -15,25 +15,22 @@ cd api
 docker compose up --build
 ```
 
-A API fica em `http://localhost:8000/api/v1/`. As chamadas de negócio usam a chave da plataforma (`X-API-Key`) e a credencial delegada do professor (`X-Teacher-Token`). Apenas `GET /health/` é público.
+A API fica em `http://localhost:8000/api/v1/`. Toda chamada protegida usa a chave da plataforma (`X-API-Key`). A credencial delegada do professor (`X-Teacher-Token`) é exigida apenas para consultar/vincular turmas reais e criar exercícios. Apenas `GET /health/` é público.
 
 ## Fluxo de uso
 
 ```text
-universidade -> disciplina -> turma -> participantes -> matriculas
--> atividade -> casos de teste -> submissao -> resultado
+turma real do Run.codes -> vinculo na plataforma -> atividade
+-> casos de teste -> submissao -> resultado
 ```
 
 Os IDs externos são isolados pela plataforma. A credencial docente identifica o professor real do Run.codes e limita as operações às turmas em que ele atua.
 
 Regras importantes:
 
-- participante pertence a uma universidade;
 - professor é identificado por uma credencial vinculada a uma conta Run.codes já confirmada, sem criar ou alterar essa conta;
-- aluno recebe um usuario tecnico e nao precisa de cadastro no portal neste escopo;
+- aluno recebe um usuario tecnico e e matriculado automaticamente em sua primeira submissao; nao precisa de cadastro no portal neste escopo;
 - professor precisa estar matriculado como `teacher` para criar atividade na turma;
-- aluno precisa estar matriculado como `student` para submeter codigo;
-- antes da submissao, a plataforma pode criar e matricular o aluno de forma explicita;
 - uma turma pode conter varias atividades;
 - cada nova tentativa exige novo `external_id` de submissao.
 

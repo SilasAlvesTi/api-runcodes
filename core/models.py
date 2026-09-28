@@ -342,7 +342,6 @@ class ApiActivity(models.Model):
     external_id = models.CharField(max_length=255)
     title = models.CharField(max_length=255)
     description = models.TextField(blank=True)
-    language = models.CharField(max_length=50)
     starts_at = models.DateTimeField()
     ends_at = models.DateTimeField()
     creator = models.ForeignKey(ApiParticipant, null=True, blank=True, on_delete=models.SET_NULL)
