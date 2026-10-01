@@ -5,7 +5,7 @@ from .models import LegacyUser, Platform
 
 
 class PlatformForm(forms.Form):
-    name = forms.CharField(label="Nome da plataforma", max_length=255)
+    name = forms.CharField(label="Nome da universidade parceira", max_length=255)
     expires_at = forms.DateTimeField(
         label="Expiração do token",
         widget=forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
@@ -15,7 +15,7 @@ class PlatformForm(forms.Form):
     def clean_name(self):
         name = self.cleaned_data["name"].strip()
         if Platform.objects.filter(name__iexact=name).exists():
-            raise forms.ValidationError("Já existe uma plataforma com este nome.")
+            raise forms.ValidationError("Já existe uma universidade parceira com este nome.")
         return name
 
     def clean_expires_at(self):
@@ -41,7 +41,7 @@ class PlatformTokenForm(forms.Form):
 
 class TeacherCredentialForm(forms.Form):
     teacher_email = forms.EmailField(label="E-mail do professor no Run.codes")
-    label = forms.CharField(label="Identificação da credencial", max_length=255, required=False)
+    label = forms.CharField(label="Nome da plataforma", max_length=255, required=False)
 
     def clean_teacher_email(self):
         email = self.cleaned_data["teacher_email"].strip().lower()

@@ -58,8 +58,8 @@ def create_platform(request):
         active=True,
         expires_at=form.cleaned_data["expires_at"],
     )
-    reveal_token(request, token, "Chave da plataforma {}".format(platform.name))
-    messages.success(request, "Plataforma cadastrada. Copie a chave exibida a seguir; ela não será mostrada novamente.")
+    reveal_token(request, token, "Token de integração de {}".format(platform.name))
+    messages.success(request, "Universidade parceira cadastrada. Copie a chave exibida a seguir; ela não será mostrada novamente.")
     return redirect("home")
 
 
@@ -90,7 +90,7 @@ def toggle_platform(request, platform_id):
     if request.method == "POST":
         platform.active = not platform.active
         platform.save(update_fields=["active"])
-        messages.success(request, "Plataforma {}.".format("ativada" if platform.active else "revogada"))
+        messages.success(request, "Integração da universidade parceira {}.".format("ativada" if platform.active else "revogada"))
     return redirect("platform-detail", platform_id=platform.id)
 
 
@@ -108,7 +108,7 @@ def rotate_platform_token(request, platform_id):
     platform.expires_at = form.cleaned_data["expires_at"]
     platform.active = True
     platform.save(update_fields=["api_key_hash", "expires_at", "active"])
-    reveal_token(request, token, "Nova chave da plataforma {}".format(platform.name))
+    reveal_token(request, token, "Novo token de integração de {}".format(platform.name))
     messages.success(request, "A chave anterior foi revogada e a nova chave foi emitida.")
     return redirect("platform-detail", platform_id=platform.id)
 
@@ -135,7 +135,7 @@ def create_teacher_credential(request, platform_id):
             token_hash=hash_token(token),
         )
     reveal_token(request, token, "Credencial de {} para {}".format(teacher.name, platform.name))
-    messages.success(request, "Credencial emitida. Uma credencial anterior deste professor nesta plataforma foi revogada.")
+    messages.success(request, "Credencial emitida. Uma credencial anterior deste professor nesta universidade parceira foi revogada.")
     return redirect("platform-detail", platform_id=platform.id)
 
 
