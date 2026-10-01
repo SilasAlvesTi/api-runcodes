@@ -1,6 +1,8 @@
 from django.urls import path
 
 from .views import (
+    ActivityAttachmentDownloadView,
+    ActivityAttachmentListCreateView,
     ActivityCreateView,
     ActivityDetailView,
     ActivitySubmissionListView,
@@ -21,6 +23,16 @@ urlpatterns = [
     path("runcodes/classes/link/", RunCodesClassLinkView.as_view(), name="v1-runcodes-class-link"),
     path("activities/", ActivityCreateView.as_view(), name="v1-activity-create"),
     path("activities/<str:external_id>/", ActivityDetailView.as_view(), name="v1-activity-detail"),
+    path(
+        "activities/<str:activity_id>/attachments/",
+        ActivityAttachmentListCreateView.as_view(),
+        name="v1-activity-attachment-list-create",
+    ),
+    path(
+        "activities/<str:activity_id>/attachments/<str:attachment_id>/download/",
+        ActivityAttachmentDownloadView.as_view(),
+        name="v1-activity-attachment-download",
+    ),
     path(
         "activities/<str:activity_id>/submissions/",
         ActivitySubmissionListView.as_view(),

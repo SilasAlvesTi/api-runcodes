@@ -153,6 +153,24 @@ class ExerciseCaseFile(LegacyModel):
         db_table = "exercise_case_files"
 
 
+class ExerciseFile(LegacyModel):
+    id = models.AutoField(primary_key=True)
+    exercise_id = models.IntegerField()
+    path = models.CharField(max_length=150)
+
+    class Meta(LegacyModel.Meta):
+        db_table = "exercise_files"
+
+
+class CompilationFile(LegacyModel):
+    id = models.AutoField(primary_key=True)
+    exercise_id = models.IntegerField()
+    path = models.CharField(max_length=150)
+
+    class Meta(LegacyModel.Meta):
+        db_table = "compilation_files"
+
+
 class Commit(LegacyModel):
     STATUS_IN_QUEUE = 0
     STATUS_COMPILING = 1
@@ -366,6 +384,31 @@ class ApiTestCase(models.Model):
         unique_together = ("activity", "external_id")
 
 
+class ApiActivityAttachment(models.Model):
+    KIND_STATEMENT = "statement"
+    KIND_COMPILATION = "compilation"
+    KIND_CHOICES = (
+        (KIND_STATEMENT, "Statement attachment"),
+        (KIND_COMPILATION, "Compilation file"),
+    )
+
+    activity = models.ForeignKey(ApiActivity, on_delete=models.CASCADE)
+    external_id = models.CharField(max_length=255)
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    filename = models.CharField(max_length=150)
+    size_bytes = models.PositiveIntegerField()
+    content_sha256 = models.CharField(max_length=64)
+    legacy_file_id = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "api_activity_attachments"
+        constraints = [
+            models.UniqueConstraint(fields=["activity", "external_id"], name="unique_api_attachment_id_per_activity"),
+            models.UniqueConstraint(fields=["activity", "kind", "filename"], name="unique_api_attachment_filename_per_kind"),
+        ]
+
+
 class ApiSubmission(models.Model):
     client = models.ForeignKey(ApiClient, on_delete=models.CASCADE)
     external_id = models.CharField(max_length=255)
@@ -373,6 +416,7 @@ class ApiSubmission(models.Model):
     participant = models.ForeignKey(ApiParticipant, on_delete=models.CASCADE)
     legacy_commit_id = models.IntegerField(unique=True)
     filename = models.CharField(max_length=255)
+    content_sha256 = models.CharField(max_length=64, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

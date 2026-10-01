@@ -1,3 +1,4 @@
+from django.http import FileResponse
 from rest_framework import generics
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
@@ -7,6 +8,7 @@ from .auth import HasApiKey, HasTeacherToken
 from .models import (
     AllowedFile,
     ApiActivity,
+    ApiActivityAttachment,
     ApiClass,
     ApiEnrollment,
     ApiSubmission,
@@ -17,6 +19,8 @@ from .models import (
 )
 from .serializers import (
     ActivityCreateSerializer,
+    ActivityAttachmentCreateSerializer,
+    ActivityAttachmentSerializer,
     ActivitySerializer,
     AllowedFileSerializer,
     RunCodesClassLinkSerializer,
@@ -26,6 +30,7 @@ from .serializers import (
     TestCaseSerializer,
 )
 from .throttles import ClientRateThrottle, SubmissionCreateRateThrottle
+from .services import StorageService
 
 
 def teacher_class_ids(request):
@@ -155,6 +160,49 @@ class ActivityDetailView(generics.RetrieveAPIView):
         return ApiActivity.objects.select_related("creator", "classroom").filter(
             client=self.request.api_client
         )
+
+
+class ActivityAttachmentListCreateView(APIView):
+    platform_token_only = True
+    parser_classes = [MultiPartParser]
+
+    def get_activity(self, request, activity_id):
+        return generics.get_object_or_404(
+            ApiActivity, client=request.api_client, external_id=activity_id
+        )
+
+    def get(self, request, activity_id):
+        activity = self.get_activity(request, activity_id)
+        attachments = ApiActivityAttachment.objects.filter(activity=activity).order_by("created_at", "id")
+        return Response(ActivityAttachmentSerializer(attachments, many=True).data)
+
+    def post(self, request, activity_id):
+        activity = self.get_activity(request, activity_id)
+        serializer = ActivityAttachmentCreateSerializer(
+            data=request.data, context={"request": request, "activity": activity}
+        )
+        serializer.is_valid(raise_exception=True)
+        attachment = serializer.save()
+        return Response(ActivityAttachmentSerializer(attachment).data, status=201)
+
+
+class ActivityAttachmentDownloadView(APIView):
+    platform_token_only = True
+
+    def get(self, request, activity_id, attachment_id):
+        attachment = generics.get_object_or_404(
+            ApiActivityAttachment.objects.select_related("activity"),
+            activity__client=request.api_client,
+            activity__external_id=activity_id,
+            external_id=attachment_id,
+        )
+        stored = StorageService().open_activity_attachment(
+            attachment.activity.legacy_exercise_id, attachment.kind, attachment.filename
+        )
+        response = FileResponse(stored["Body"], as_attachment=True, filename=attachment.filename)
+        if stored.get("ContentLength") is not None:
+            response["Content-Length"] = str(stored["ContentLength"])
+        return response
 
 
 class ActivitySubmissionListView(APIView):

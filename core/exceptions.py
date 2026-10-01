@@ -1,5 +1,11 @@
-from rest_framework.exceptions import Throttled
+from rest_framework.exceptions import APIException, Throttled
 from rest_framework.views import exception_handler
+
+
+class ExternalIdConflict(APIException):
+    status_code = 409
+    default_detail = "external_id is already associated with different data."
+    default_code = "external_id_conflict"
 
 
 def api_exception_handler(exc, context):

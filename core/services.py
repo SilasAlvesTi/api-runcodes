@@ -1,4 +1,5 @@
 import hashlib
+import mimetypes
 import time
 import unicodedata
 from pathlib import Path
@@ -99,6 +100,26 @@ class StorageService:
         }
         self.client.put_object(Bucket=self.commits_bucket, Key=key, Body=uploaded_file, Metadata=metadata)
         return key, hash_time, extension
+
+    @staticmethod
+    def activity_attachment_key(exercise_id, kind, filename):
+        folder = "exercisefiles" if kind == "statement" else "compilationfiles"
+        return "{}/{}/{}".format(folder, exercise_id, filename)
+
+    def save_activity_attachment(self, exercise_id, kind, filename, uploaded_file):
+        self.ensure_bucket(self.files_bucket)
+        key = self.activity_attachment_key(exercise_id, kind, filename)
+        self.client.put_object(
+            Bucket=self.files_bucket,
+            Key=key,
+            Body=uploaded_file,
+            ContentType=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        )
+        return key
+
+    def open_activity_attachment(self, exercise_id, kind, filename):
+        key = self.activity_attachment_key(exercise_id, kind, filename)
+        return self.client.get_object(Bucket=self.files_bucket, Key=key)
 
 
 def normalize_allowed_extension(extension):

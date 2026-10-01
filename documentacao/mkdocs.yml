@@ -1,0 +1,64 @@
+site_name: Run.codes API
+site_description: Referência de integração para correção automática de código.
+site_author: Núcleo de Pesquisa em Redes e Sistemas Distribuídos
+repo_name: api-runcodes
+
+theme:
+  name: material
+  language: pt-BR
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: light blue
+      toggle:
+        icon: material/brightness-7
+        name: Usar tema escuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: Usar tema claro
+  icon:
+    logo: material/code-braces
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Visão geral: index.md
+  - Começar:
+      - Pré-requisitos e dados: getting-started.md
+      - Autenticação: authentication.md
+      - Fluxo de integração: workflow.md
+  - Implementar:
+      - Atividades e casos de teste: guides/activities.md
+      - Submissões de alunos: guides/submissions.md
+      - Consultar resultados: guides/results.md
+  - Referência HTTP:
+      - Endpoints: reference/endpoints.md
+      - Erros, limites e idempotência: reference/errors.md

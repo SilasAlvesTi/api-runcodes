@@ -1,48 +1,150 @@
 # Run.codes Evaluation API
 
-Servico REST de correcao automatica para plataformas educacionais. Ele usa o banco legado do Run.codes, SeaweedFS e o `compiler-engine`, preservando a hierarquia institucional que o portal administrativo exibe:
+API de integração para plataformas educacionais criarem exercícios em turmas reais do Run.codes, receberem arquivos de alunos e consultarem o resultado da correção automática. Este repositório contém a API Django, o painel administrativo de integrações e a documentação MkDocs. O portal Run.codes e o motor de correção são projetos separados.
 
-```text
-Universidade -> Disciplina -> Turma -> Matricula -> Atividade -> Submissao
-```
+> **Ambiente de desenvolvimento.** Os arquivos Compose usam credenciais de exemplo, `DEBUG=1` e, para o motor, acesso ao Docker do host. Não os publique na internet nem os use como configuração de produção.
 
-Universidade, disciplina e turma sao criadas no Run.codes. A plataforma vincula uma turma real, cria exercicios nela e envia submissões.
+## Pré-requisitos
 
-## Executar localmente
+- Docker com o plugin Compose (`docker compose`) e acesso para executar contêineres;
+- Git, caso queira obter também o código do portal;
+- portas `8000`, `8080`, `8082` e `8333` livres, conforme os componentes que escolher executar;
+- ambiente Linux para executar o `compiler-engine` com a montagem de `/var/run/docker.sock` e do diretório `exec/` prevista no Compose.
+
+Execute os comandos a seguir na raiz deste repositório, onde está `docker-compose.yml`. As imagens do banco e do motor são baixadas de `ghcr.io`; a primeira inicialização pode demorar.
+
+Se estiver preparando um checkout novo, mantenha o nome do diretório como `api` dentro de um workspace: o build do painel usa caminhos relativos como `../api/integration-admin`. Para obter o repositório já nesse formato, use `git clone https://github.com/SilasAlvesTi/api-runcodes.git api` a partir do workspace.
+
+## Início rápido: API e correção automática
+
+Para iniciar a API, o banco, o SeaweedFS e o motor de correção:
 
 ```sh
-cd api
-docker compose up --build
+mkdir -p exec
+docker compose up -d --build database seaweed api rcc
+docker compose ps
+curl http://localhost:8000/api/v1/health/
 ```
 
-A API fica em `http://localhost:8000/api/v1/`. Toda chamada protegida usa a chave da plataforma (`X-API-Key`). A credencial delegada do professor (`X-Teacher-Token`) é exigida apenas para consultar/vincular turmas reais e criar exercícios. Apenas `GET /health/` é público.
+Resposta esperada:
 
-## Fluxo de uso
+```json
+{"status":"ok","service":"runcodes-evaluation-api","version":"v1"}
+```
+
+A API fica em `http://localhost:8000/api/v1/`. O endpoint `/health/` é público; os demais exigem credenciais emitidas para uma plataforma. As migrações da API são aplicadas automaticamente quando o contêiner `api` inicia. Aguarde o SeaweedFS concluir a inicialização antes de enviar arquivos: um contêiner marcado como `Up` pode ainda não ter a interface S3 pronta.
+
+Para criar credenciais **apenas para desenvolvimento**, existe o comando opcional abaixo. Ele também cria uma conta de professora confirmada, mas não cria disciplina nem turma:
+
+```sh
+docker compose exec api python manage.py bootstrap_test_platform
+```
+
+O comando imprime as credenciais locais e o próximo passo. Não o use para provisionar uma integração real; nesse caso, emita os tokens pelo painel administrativo. A professora precisa estar cadastrada no portal e matriculada como professora em uma turma real antes de vinculá-la pela API.
+
+## Executar o portal Run.codes
+
+Para ver as atividades no site, coloque o repositório oficial `server` como irmão deste diretório:
 
 ```text
-turma real do Run.codes -> vinculo na plataforma -> atividade
--> casos de teste -> submissao -> resultado
+workspace/
+├── api/       # este repositório
+└── server/    # https://github.com/runcodes-icmc/server
 ```
 
-Os IDs externos são isolados pela plataforma. A credencial docente identifica o professor real do Run.codes e limita as operações às turmas em que ele atua.
+Se ainda não tiver o `server`, a partir da raiz deste repositório execute:
 
-Regras importantes:
+```sh
+git clone https://github.com/runcodes-icmc/server.git ../server
+```
 
-- professor é identificado por uma credencial vinculada a uma conta Run.codes já confirmada, sem criar ou alterar essa conta;
-- aluno recebe um usuario tecnico e e matriculado automaticamente em sua primeira submissao; nao precisa de cadastro no portal neste escopo;
-- professor precisa estar matriculado como `teacher` para criar atividade na turma;
-- uma turma pode conter varias atividades;
-- cada nova tentativa exige novo `external_id` de submissao.
+Depois, suba o portal e o Redis usando o arquivo Compose adicional:
 
-## Componentes
+```sh
+docker compose -f docker-compose.yml -f docker-compose.portal.yml up -d --build \
+  database seaweed api rcc redis app caddy
+```
 
-- Django/DRF recebe o contrato publico e cria os registros legados;
-- PostgreSQL guarda estrutura institucional, commits e resultados;
-- SeaweedFS guarda codigo e arquivos de casos de teste;
-- `compiler-engine` consome commits em fila e grava a correcao.
+O site fica em `http://localhost:8080`. Ele compartilha o banco e o armazenamento com a API: a professora cria sua disciplina/turma no site, a plataforma vincula essa turma e os exercícios criados pela API aparecem no portal. Consulte também o [README do portal](https://github.com/runcodes-icmc/server#readme) para suas particularidades.
 
-## Painel administrativo
+## Painel administrativo e credenciais
 
-O projeto inclui o painel administrativo em `http://localhost:8082`, responsável por cadastrar plataformas, expirar/rotacionar suas chaves e emitir credenciais delegadas de professores.
+O painel em `http://localhost:8082` cadastra plataformas, emite/renova a chave `X-API-Key` e emite a credencial `X-Teacher-Token` para uma professora já existente no Run.codes. Ele não cria a conta da professora nem a turma. Os tokens completos são exibidos quando emitidos; guarde-os no servidor da plataforma parceira.
 
-Materiais de demonstração, documentação de trabalho, contexto e exemplos locais ficam em `materiais/` e não fazem parte da distribuição do repositório.
+Para construir o painel, mantenha os logos usados pelo Dockerfile no diretório pai de `api/`:
+
+```text
+../nupreds_logohorizontal.svg
+../logo-runcodes.svg
+```
+
+Depois, execute:
+
+```sh
+docker compose up -d --build integration-admin
+```
+
+No Compose local, o acesso inicial ao painel é `admin` / `Admin123!`. Essas credenciais estão definidas em `docker-compose.yml` **somente para desenvolvimento**. Troque-as, assim como os segredos e senhas do banco, em qualquer ambiente compartilhado.
+
+## Serviços e portas
+
+| Serviço | Porta local | Função |
+| --- | ---: | --- |
+| `api` | `8000` | Contrato HTTP `/api/v1/` e migrações da integração. |
+| `seaweed` | `8333` | Armazenamento S3 de submissões, casos e anexos. |
+| `rcc` | — | Motor assíncrono de compilação e correção. |
+| `database` | — | PostgreSQL compartilhado com o legado. |
+| `caddy` + `app` | `8080` | Portal Run.codes com o Compose adicional. |
+| `integration-admin` | `8082` | Gestão de plataformas e tokens. |
+
+## Fluxo de integração
+
+1. A professora cria ou escolhe uma turma real no portal Run.codes.
+2. O administrador cadastra a plataforma e emite os dois tokens no painel.
+3. A plataforma consulta e vincula a turma com `X-API-Key` e `X-Teacher-Token`.
+4. A plataforma cria a atividade usando os dois tokens; depois envia anexos e casos de teste usando apenas `X-API-Key`.
+5. O aluno entrega um arquivo pela plataforma. A API cria sua conta técnica e matrícula na primeira entrega, coloca a submissão na fila e permite consultar seu resultado com `X-API-Key`.
+
+O arquivo enviado pelo aluno é diferente de um anexo do enunciado ou de um arquivo auxiliar de compilação. Submissões para correção automática exigem uma atividade compilável com pelo menos um caso de teste. O contrato completo está na [documentação de integração](documentacao/docs/index.md); comece pelo [fluxo](documentacao/docs/workflow.md) e pela [referência de endpoints](documentacao/docs/reference/endpoints.md).
+
+## Testes automatizados
+
+Com o serviço `database` em execução, rode a suíte em um banco temporário:
+
+```sh
+docker compose build api
+docker compose run --rm --no-deps \
+  -e RUNCODES_DB_USERNAME=postgres \
+  -e RUNCODES_DB_PASSWORD=secret_password \
+  api python manage.py test core.tests --noinput
+```
+
+Os testes cobrem o caminho de vínculo, criação, matrícula, submissão, consulta de resultado e os contratos de anexos. Eles simulam o armazenamento externo e a conclusão assíncrona do motor: passar na suíte **não** confirma que SeaweedFS e `rcc` estejam disponíveis em uma instalação real. O banco de teste é destruído ao final; o banco de desenvolvimento não é zerado.
+
+## Documentação local
+
+O MkDocs usa a porta `8001` para não conflitar com a API. Com Python 3 instalado:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r documentacao/requirements.txt
+mkdocs serve -f documentacao/mkdocs.yml -a 127.0.0.1:8001
+```
+
+Abra `http://localhost:8001`. Para verificar links e configuração sem iniciar o servidor, execute `mkdocs build --strict -f documentacao/mkdocs.yml` no mesmo ambiente virtual.
+
+## Operação e problemas comuns
+
+```sh
+docker compose ps
+docker compose logs -f --tail=100 api seaweed rcc
+docker compose up -d --build api
+docker compose down
+```
+
+O último comando para os serviços do Compose principal sem apagar os volumes. Se você iniciou também o portal, use `docker compose -f docker-compose.yml -f docker-compose.portal.yml down` para parar todos os serviços do conjunto. **Não acrescente `-v` ao `down`** se quiser preservar o banco e os arquivos armazenados.
+
+- `500` ao enviar arquivo e erro de conexão com `seaweed:8333`: confira `docker compose ps seaweed` e aguarde a interface S3 ficar disponível; o envio falho precisa ser repetido.
+- Submissão permanece na fila: confira `docker compose logs rcc`, o acesso ao Docker do host e os logs do SeaweedFS.
+- `403` na API: confira a validade da chave da plataforma e, nas rotas acadêmicas, o vínculo do token da professora com essa plataforma.

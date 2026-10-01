@@ -2,16 +2,19 @@ import hashlib
 import re
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from .exceptions import ExternalIdConflict
 from .models import (
     AllowedFile,
     AllowedFilesExercise,
     ApiActivity,
+    ApiActivityAttachment,
     ApiClass,
     ApiCourse,
     ApiEnrollment,
@@ -21,10 +24,12 @@ from .models import (
     ApiUniversity,
     Commit,
     CommitExerciseCase,
+    CompilationFile,
     Course,
     Enrollment,
     Exercise,
     ExerciseCase,
+    ExerciseFile,
     Offering,
     User,
 )
@@ -45,6 +50,22 @@ def legacy_email_for(client, external_id):
 
 def current_client(context):
     return context["request"].api_client
+
+
+class RunCodesDateTimeField(serializers.DateTimeField):
+    """Expose an explicit local offset while storing legacy naive local timestamps."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("default_timezone", ZoneInfo(settings.TIME_ZONE))
+        super().__init__(*args, **kwargs)
+
+    def to_internal_value(self, value):
+        return super().to_internal_value(value).replace(tzinfo=None)
+
+    def to_representation(self, value):
+        if value is not None and timezone.is_naive(value):
+            value = value.replace(tzinfo=ZoneInfo(settings.TIME_ZONE))
+        return super().to_representation(value)
 
 
 def find_allowed_files(file_types, compilable):
@@ -119,6 +140,8 @@ def ensure_submission_student(client, activity, participant_id, participant_name
             raise serializers.ValidationError(
                 {"participant_id": "Participant is not enrolled in this class as student."}
             )
+        if Enrollment.objects.filter(id=enrollment.legacy_enrollment_id, banned=True).exists():
+            raise serializers.ValidationError({"participant_id": "Participant enrollment is banned."})
         return participant
 
     with transaction.atomic():
@@ -129,8 +152,7 @@ def ensure_submission_student(client, activity, participant_id, participant_name
             defaults={"role": Enrollment.ROLE_STUDENT, "banned": False},
         )
         if not created and legacy_enrollment.banned:
-            legacy_enrollment.banned = False
-            legacy_enrollment.save(update_fields=["banned"])
+            raise serializers.ValidationError({"participant_id": "Participant enrollment is banned."})
         ApiEnrollment.objects.create(
             client=client,
             classroom=classroom,
@@ -265,6 +287,9 @@ class AllowedFileSerializer(serializers.ModelSerializer):
 
 class ActivitySerializer(serializers.ModelSerializer):
     class_id = serializers.CharField(source="classroom.external_id")
+    starts_at = RunCodesDateTimeField(read_only=True)
+    ends_at = RunCodesDateTimeField(read_only=True)
+    created_at = RunCodesDateTimeField(read_only=True)
     allowed_files = serializers.SerializerMethodField()
     exercise_type = serializers.SerializerMethodField()
     show_before_opening = serializers.SerializerMethodField()
@@ -325,8 +350,8 @@ class ActivityCreateSerializer(serializers.Serializer):
     exercise_type = serializers.ChoiceField(
         choices=["compilable", "simple_file"], default="compilable"
     )
-    starts_at = serializers.DateTimeField()
-    ends_at = serializers.DateTimeField()
+    starts_at = RunCodesDateTimeField()
+    ends_at = RunCodesDateTimeField()
     show_before_opening = serializers.BooleanField(default=False)
     markdown = serializers.BooleanField(default=True)
 
@@ -357,18 +382,37 @@ class ActivityCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError({"class_id": "Teacher token is not enrolled in this class."})
         if attrs["creator"].university_id != attrs["classroom"].course.university_id:
             raise serializers.ValidationError({"class_id": "Teacher belongs to a different university."})
-        if ApiActivity.objects.filter(client=client, external_id=attrs["external_id"]).exists():
-            return attrs
         attrs["allowed_file_records"] = find_allowed_files(
             attrs["allowed_files"], compilable=attrs["exercise_type"] == "compilable"
         )
+        existing = ApiActivity.objects.filter(client=client, external_id=attrs["external_id"]).first()
+        if existing is not None:
+            exercise = Exercise.objects.get(id=existing.legacy_exercise_id)
+            existing_file_ids = set(
+                AllowedFilesExercise.objects.filter(exercise_id=exercise.id)
+                .exclude(allowed_file_id__isnull=True)
+                .values_list("allowed_file_id", flat=True)
+            )
+            if (
+                existing.classroom_id != attrs["classroom"].id
+                or existing.creator_id != attrs["creator"].id
+                or existing.title != attrs["title"]
+                or existing.description != attrs["description"]
+                or existing.starts_at != attrs["starts_at"]
+                or existing.ends_at != attrs["ends_at"]
+                or exercise.type != (0 if attrs["exercise_type"] == "compilable" else 1)
+                or exercise.show_before_opening != attrs["show_before_opening"]
+                or exercise.markdown != attrs["markdown"]
+                or existing_file_ids != {record.id for record in attrs["allowed_file_records"]}
+            ):
+                raise ExternalIdConflict()
+            attrs["existing_activity"] = existing
         return attrs
 
     def create(self, validated_data):
+        if "existing_activity" in validated_data:
+            return validated_data["existing_activity"]
         client = current_client(self.context)
-        existing = ApiActivity.objects.filter(client=client, external_id=validated_data["external_id"]).first()
-        if existing:
-            return existing
 
         creator = validated_data.pop("creator")
         classroom = validated_data.pop("classroom")
@@ -410,29 +454,137 @@ class ActivityCreateSerializer(serializers.Serializer):
 
 class TestCaseSerializer(serializers.ModelSerializer):
     activity_id = serializers.CharField(source="activity.external_id")
+    created_at = RunCodesDateTimeField(read_only=True)
 
     class Meta:
         model = ApiTestCase
         fields = ["external_id", "activity_id", "created_at"]
 
 
+class ActivityAttachmentSerializer(serializers.ModelSerializer):
+    created_at = RunCodesDateTimeField(read_only=True)
+
+    class Meta:
+        model = ApiActivityAttachment
+        fields = ["external_id", "kind", "filename", "size_bytes", "created_at"]
+
+
+class ActivityAttachmentCreateSerializer(serializers.Serializer):
+    external_id = serializers.CharField(max_length=255)
+    kind = serializers.ChoiceField(choices=[ApiActivityAttachment.KIND_STATEMENT, ApiActivityAttachment.KIND_COMPILATION])
+    file = serializers.FileField()
+
+    def validate(self, attrs):
+        activity = self.context["activity"]
+        uploaded_file = attrs["file"]
+        filename = uploaded_file.name
+        if (
+            not filename
+            or filename in {".", ".."}
+            or filename != filename.strip()
+            or len(filename) > 150
+            or any(char in filename for char in "/\\\x00\r\n")
+            or any(ord(char) < 32 for char in filename)
+        ):
+            raise serializers.ValidationError({"file": "Invalid or too long filename (maximum 150 characters)."})
+        if uploaded_file.size > 6_000_000:
+            raise serializers.ValidationError({"file": "Attachment must not exceed 6000000 bytes."})
+
+        digest = hashlib.sha256()
+        for chunk in uploaded_file.chunks():
+            digest.update(chunk)
+        uploaded_file.seek(0)
+        attrs["filename"] = filename
+        attrs["content_sha256"] = digest.hexdigest()
+
+        existing = ApiActivityAttachment.objects.filter(
+            activity=activity, external_id=attrs["external_id"]
+        ).first()
+        if existing is not None:
+            if (
+                existing.kind != attrs["kind"]
+                or existing.filename != filename
+                or existing.size_bytes != uploaded_file.size
+                or existing.content_sha256 != attrs["content_sha256"]
+            ):
+                raise ExternalIdConflict()
+            attrs["existing_attachment"] = existing
+        return attrs
+
+    def create(self, validated_data):
+        if "existing_attachment" in validated_data:
+            return validated_data["existing_attachment"]
+
+        activity = self.context["activity"]
+        kind = validated_data["kind"]
+        filename = validated_data["filename"]
+        legacy_model = ExerciseFile if kind == ApiActivityAttachment.KIND_STATEMENT else CompilationFile
+
+        with transaction.atomic():
+            ApiActivity.objects.select_for_update().get(id=activity.id)
+            existing = ApiActivityAttachment.objects.filter(
+                activity=activity, external_id=validated_data["external_id"]
+            ).first()
+            if existing is not None:
+                if (
+                    existing.kind != kind
+                    or existing.filename != filename
+                    or existing.size_bytes != validated_data["file"].size
+                    or existing.content_sha256 != validated_data["content_sha256"]
+                ):
+                    raise ExternalIdConflict()
+                return existing
+
+            if legacy_model.objects.filter(exercise_id=activity.legacy_exercise_id, path=filename).exists():
+                raise serializers.ValidationError({"file": "A file with this name already exists for this kind."})
+
+            legacy_file = legacy_model.objects.create(
+                exercise_id=activity.legacy_exercise_id, path=filename
+            )
+            StorageService().save_activity_attachment(
+                activity.legacy_exercise_id, kind, filename, validated_data["file"]
+            )
+            return ApiActivityAttachment.objects.create(
+                activity=activity,
+                external_id=validated_data["external_id"],
+                kind=kind,
+                filename=filename,
+                size_bytes=validated_data["file"].size,
+                content_sha256=validated_data["content_sha256"],
+                legacy_file_id=legacy_file.id,
+            )
+
+
 class TestCaseCreateSerializer(serializers.Serializer):
     external_id = serializers.CharField(max_length=255)
     input = serializers.CharField(required=False, allow_blank=True, default="")
     expected_output = serializers.CharField(required=False, allow_blank=True, default="")
-    timeout_seconds = serializers.IntegerField(default=5)
+    timeout_seconds = serializers.IntegerField(default=5, min_value=1)
     show_input = serializers.BooleanField(default=False)
     show_expected_output = serializers.BooleanField(default=False)
     show_user_output = serializers.BooleanField(default=False)
 
     def validate(self, attrs):
+        activity = self.context["activity"]
+        existing = ApiTestCase.objects.filter(activity=activity, external_id=attrs["external_id"]).first()
+        if existing is not None:
+            legacy_case = ExerciseCase.objects.get(id=existing.legacy_exercise_case_id)
+            if (
+                legacy_case.input != attrs["input"].replace("\r", "")
+                or legacy_case.output != attrs["expected_output"].replace("\r", "")
+                or legacy_case.cputime != attrs["timeout_seconds"]
+                or legacy_case.show_input != attrs["show_input"]
+                or legacy_case.show_expected_output != attrs["show_expected_output"]
+                or legacy_case.show_user_output != attrs["show_user_output"]
+            ):
+                raise ExternalIdConflict()
+            attrs["existing_test_case"] = existing
         return attrs
 
     def create(self, validated_data):
+        if "existing_test_case" in validated_data:
+            return validated_data["existing_test_case"]
         activity = self.context["activity"]
-        existing = ApiTestCase.objects.filter(activity=activity, external_id=validated_data["external_id"]).first()
-        if existing:
-            return existing
 
         input_content = validated_data["input"].replace("\r", "")
         output_content = validated_data["expected_output"].replace("\r", "")
@@ -484,6 +636,7 @@ class CommitCaseResultSerializer(serializers.Serializer):
 class SubmissionSerializer(serializers.ModelSerializer):
     activity_id = serializers.CharField(source="activity.external_id")
     participant_id = serializers.CharField(source="participant.external_id")
+    created_at = RunCodesDateTimeField(read_only=True)
     result = serializers.SerializerMethodField()
 
     class Meta:
@@ -520,11 +673,6 @@ class SubmissionCreateSerializer(serializers.Serializer):
         except ApiActivity.DoesNotExist:
             raise serializers.ValidationError({"activity_id": "Activity not found."})
         exercise = Exercise.objects.get(id=attrs["activity"].legacy_exercise_id)
-        if not is_compilable_exercise(exercise):
-            raise serializers.ValidationError(
-                {"activity_id": "Simple-file activities do not support automatic correction."}
-            )
-
         uploaded_file = attrs["file"]
         filename = uploaded_file.name
         if uploaded_file.size > 1_000_000:
@@ -535,6 +683,8 @@ class SubmissionCreateSerializer(serializers.Serializer):
         # Browsers normally provide only a basename, but never allow a client
         # supplied path to become part of storage metadata or the API response.
         filename = Path(filename).name
+        if len(filename) > 255:
+            raise serializers.ValidationError({"filename": "filename must not exceed 255 characters."})
         extension = Path(filename).suffix.lower().lstrip(".")
         if not extension:
             raise serializers.ValidationError({"filename": "filename must have an extension."})
@@ -551,6 +701,43 @@ class SubmissionCreateSerializer(serializers.Serializer):
         if allowed_extensions and extension not in allowed_extensions:
             raise serializers.ValidationError({"filename": "File extension is not allowed for this activity."})
 
+        content_hash = hashlib.sha256()
+        for chunk in uploaded_file.chunks():
+            content_hash.update(chunk)
+        uploaded_file.seek(0)
+        attrs["content_sha256"] = content_hash.hexdigest()
+        attrs["filename"] = filename
+
+        existing = ApiSubmission.objects.select_related("participant").filter(
+            client=client, external_id=attrs["external_id"]
+        ).first()
+        if existing is not None:
+            if (
+                existing.activity_id != attrs["activity"].id
+                or existing.participant.external_id != attrs["participant_id"]
+                or (
+                    attrs.get("participant_name")
+                    and existing.participant.display_name != attrs["participant_name"]
+                )
+                or existing.filename != filename
+                or existing.content_sha256 != attrs["content_sha256"]
+            ):
+                raise ExternalIdConflict()
+            attrs["existing_submission"] = existing
+            return attrs
+
+        if not is_compilable_exercise(exercise):
+            raise serializers.ValidationError(
+                {"activity_id": "Simple-file activities do not support automatic correction."}
+            )
+        now = timezone.now()
+        if exercise.removed or exercise.open_date is None or now <= exercise.open_date:
+            raise serializers.ValidationError({"activity_id": "Activity is not open for submissions."})
+        if now >= exercise.deadline:
+            raise serializers.ValidationError({"activity_id": "Activity submission deadline has passed."})
+        if not ExerciseCase.objects.filter(exercise_id=exercise.id).exists():
+            raise serializers.ValidationError({"activity_id": "Activity has no test cases."})
+
         attrs["participant"] = ensure_submission_student(
             client=client,
             activity=attrs["activity"],
@@ -565,14 +752,12 @@ class SubmissionCreateSerializer(serializers.Serializer):
         if Enrollment.objects.filter(id=enrollment.legacy_enrollment_id, banned=True).exists():
             raise serializers.ValidationError({"participant_id": "Participant enrollment is banned."})
 
-        attrs["filename"] = filename
         return attrs
 
     def create(self, validated_data):
+        if "existing_submission" in validated_data:
+            return validated_data["existing_submission"]
         client = current_client(self.context)
-        existing = ApiSubmission.objects.filter(client=client, external_id=validated_data["external_id"]).first()
-        if existing:
-            return existing
 
         activity = validated_data["activity"]
         participant = validated_data["participant"]
@@ -613,5 +798,6 @@ class SubmissionCreateSerializer(serializers.Serializer):
                 participant=participant,
                 legacy_commit_id=commit.id,
                 filename=validated_data["filename"],
+                content_sha256=validated_data["content_sha256"],
             )
         return submission
