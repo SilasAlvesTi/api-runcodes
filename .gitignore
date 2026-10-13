@@ -7,3 +7,16 @@
 __pycache__/
 *.py[cod]
 .env
+.env.*
+*.pem
+*.key
+.api-test-key
+
+# Arquivos Python temporários
+__pycache__/
+*.py[cod]
+
+# Arquivos locais e backups
+*.dump
+*.bak
+*.log

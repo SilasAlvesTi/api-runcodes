@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Entrar · Integrações Run.codes{% endblock %}
 {% block content %}
 <section class="login-card">
-  <img class="login-logo" src="/static/nupreds-logo.svg" alt="NUPREDS">
+  <img class="login-logo" src="{% static 'nupreds-logo.svg' %}" alt="NUPREDS">
   <div style="display:flex;align-items:center;gap:8px;margin:-8px 0 22px;color:#4a6577;font-size:13px">
-    <span>Projeto acadêmico integrado ao</span><img src="/static/runcodes-logo.svg" alt="Run.codes" style="width:25px;height:25px;border-radius:5px"><strong>run.codes</strong>
+    <span>Projeto acadêmico integrado ao</span><img src="{% static 'runcodes-logo.png' %}" alt="Run.codes" style="width:25px;height:25px;border-radius:5px"><strong>run.codes</strong>
   </div>
   <div class="eyebrow">PAINEL ADMINISTRATIVO</div>
   <h1>Integrações do Run.codes</h1>

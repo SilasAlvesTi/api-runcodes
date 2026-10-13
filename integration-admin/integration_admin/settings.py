@@ -3,6 +3,7 @@ from pathlib import Path
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+FORCE_SCRIPT_NAME = "/runcodes/admin-integracoes"
 
 SECRET_KEY = os.environ.get("DASHBOARD_SECRET_KEY", "local-dashboard-secret-key")
 DEBUG = os.environ.get("DASHBOARD_DEBUG", "1") == "1"
@@ -23,6 +24,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -65,9 +67,13 @@ LANGUAGE_CODE = "pt-br"
 TIME_ZONE = os.environ.get("TZ", "America/Sao_Paulo")
 USE_I18N = True
 USE_TZ = False
-STATIC_URL = "static/"
+#STATIC_URL = "static/"
+STATIC_URL = "/runcodes/admin-integracoes/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+STATICFILES_STORAGE = (
+    "whitenoise.storage.CompressedManifestStaticFilesStorage"
+)
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
@@ -75,3 +81,20 @@ LOGOUT_REDIRECT_URL = "login"
 
 DASHBOARD_ADMIN_USERNAME = os.environ.get("DASHBOARD_ADMIN_USERNAME", "admin")
 DASHBOARD_ADMIN_PASSWORD = os.environ.get("DASHBOARD_ADMIN_PASSWORD", "Admin123!")
+
+
+CSRF_TRUSTED_ORIGINS = [
+    "https://nupreds.ifce.edu.br",
+]
+
+SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = True
+
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+
+SESSION_COOKIE_PATH = "/runcodes/admin-integracoes/"
+CSRF_COOKIE_PATH = "/runcodes/admin-integracoes/"
+
+SECURE_CONTENT_TYPE_NOSNIFF = True
+

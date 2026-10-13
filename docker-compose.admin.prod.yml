@@ -1,0 +1,22 @@
+services:
+  integration-admin:
+    image: nupreds/runcodes-integration-admin:local
+    container_name: runcodes-integration-admin
+
+    restart: unless-stopped
+
+    env_file:
+      - .env.admin.production
+
+    ports:
+      - "127.0.0.1:18082:8000"
+
+    networks:
+      - runcodes-net
+
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  runcodes-net:
+    external: true

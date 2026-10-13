@@ -1,0 +1,22 @@
+services:
+  api:
+    image: nupreds/runcodes-api:local
+    container_name: runcodes-api
+
+    restart: "no"
+
+    env_file:
+      - .env.production
+
+    ports:
+      - "127.0.0.1:8000:8000"
+
+    networks:
+      - runcodes-net
+
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  runcodes-net:
+    external: true

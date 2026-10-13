@@ -50,6 +50,9 @@ USE_I18N = True
 USE_TZ = False
 
 REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": ["core.auth.HasApiKey", "core.auth.HasTeacherToken"],
     "DEFAULT_THROTTLE_CLASSES": ["core.throttles.ClientRateThrottle"],
