@@ -8,7 +8,7 @@ API de integração para plataformas educacionais criarem exercícios em turmas 
 
 - Docker com o plugin Compose (`docker compose`) e acesso para executar contêineres;
 - Git, caso queira obter também o código do portal;
-- portas `8000`, `8080`, `8082` e `8333` livres, conforme os componentes que escolher executar;
+- portas `8000`, `8080`, `8081`, `8082` e `8333` livres, conforme os componentes que escolher executar;
 - ambiente Linux para executar o `compiler-engine` com a montagem de `/var/run/docker.sock` e do diretório `exec/` prevista no Compose.
 
 Execute os comandos a seguir na raiz deste repositório, onde está `docker-compose.yml`. As imagens do banco e do motor são baixadas de `ghcr.io`; a primeira inicialização pode demorar.
@@ -40,7 +40,7 @@ Para criar credenciais **apenas para desenvolvimento**, existe o comando opciona
 docker compose exec api python manage.py bootstrap_test_platform
 ```
 
-O comando imprime as credenciais locais e o próximo passo. Não o use para provisionar uma integração real; nesse caso, emita os tokens pelo painel administrativo. A professora precisa estar cadastrada no portal e matriculada como professora em uma turma real antes de vinculá-la pela API.
+O comando imprime as credenciais locais e o próximo passo. Não o use para provisionar uma integração real; nesse caso, emita os tokens pelo painel administrativo. A professora precisa estar cadastrada no portal. A turma pode ser criada pela API em uma disciplina já cadastrada, ou criada no portal e depois vinculada à API.
 
 ## Executar o portal Run.codes
 
@@ -65,11 +65,23 @@ docker compose -f docker-compose.yml -f docker-compose.portal.yml up -d --build 
   database seaweed api rcc redis app caddy
 ```
 
-O site fica em `http://localhost:8080`. Ele compartilha o banco e o armazenamento com a API: a professora cria sua disciplina/turma no site, a plataforma vincula essa turma e os exercícios criados pela API aparecem no portal. Consulte também o [README do portal](https://github.com/runcodes-icmc/server#readme) para suas particularidades.
+O site fica em `http://localhost:8080`. Ele compartilha o banco e o armazenamento com a API: a professora pode criar uma turma no site e vinculá-la pela API, ou criá-la diretamente pela API; em ambos os casos, os exercícios criados pela integração aparecem no portal. As disciplinas são cadastradas pelo administrador. Consulte também o [README do portal](https://github.com/runcodes-icmc/server#readme) para suas particularidades.
+
+## Testar pelo FCTool demonstrativo
+
+Depois de cadastrar uma disciplina para a universidade da professora de teste, inicie a plataforma demonstrativa:
+
+```sh
+docker compose up -d --build test-platform
+```
+
+Acesse `http://localhost:8081` com `professor` / `Professor123`. Na área da professora, escolha a disciplina e use **Criar turma pela API**. A turma fica imediatamente disponível para criar atividades e também aparece no portal. O formulário **Buscar minhas turmas** continua permitindo vincular uma turma criada no site.
+
+O Compose usa `dev-api-key` e `dev-teacher-token` apenas no ambiente local, após executar `bootstrap_test_platform`. Se emitir outros tokens pelo painel, coloque `FCTOOL_API_KEY` e `FCTOOL_TEACHER_TOKEN` em um arquivo `.env` na raiz de `api/` e reinicie `test-platform`; esse arquivo é ignorado pelo Git. O bootstrap não cria disciplinas.
 
 ## Painel administrativo e credenciais
 
-O painel em `http://localhost:8082` cadastra plataformas, emite/renova a chave `X-API-Key` e emite a credencial `X-Teacher-Token` para uma professora já existente no Run.codes. Ele não cria a conta da professora nem a turma. Os tokens completos são exibidos quando emitidos; guarde-os no servidor da plataforma parceira.
+O painel em `http://localhost:8082` cadastra plataformas, emite/renova a chave `X-API-Key` e emite a credencial `X-Teacher-Token` para uma professora já existente no Run.codes. Ele não cria a conta da professora nem a turma; a turma é criada pela API ou pelo portal. Os tokens completos são exibidos quando emitidos; guarde-os no servidor da plataforma parceira.
 
 Para construir o painel, mantenha os logos usados pelo Dockerfile no diretório pai de `api/`:
 
@@ -95,13 +107,14 @@ No Compose local, o acesso inicial ao painel é `admin` / `Admin123!`. Essas cre
 | `rcc` | — | Motor assíncrono de compilação e correção. |
 | `database` | — | PostgreSQL compartilhado com o legado. |
 | `caddy` + `app` | `8080` | Portal Run.codes com o Compose adicional. |
+| `test-platform` | `8081` | FCTool demonstrativo para criar turmas e atividades pela API. |
 | `integration-admin` | `8082` | Gestão de plataformas e tokens. |
 
 ## Fluxo de integração
 
-1. A professora cria ou escolhe uma turma real no portal Run.codes.
+1. O administrador cadastra a universidade e as disciplinas; a professora já possui conta confirmada no portal.
 2. O administrador cadastra a plataforma e emite os dois tokens no painel.
-3. A plataforma consulta e vincula a turma com `X-API-Key` e `X-Teacher-Token`.
+3. A plataforma consulta as disciplinas e cria uma turma com `X-API-Key` e `X-Teacher-Token`. Se a turma já tiver sido criada no portal, consulta e vincula a turma existente.
 4. A plataforma cria a atividade usando os dois tokens; depois envia anexos e casos de teste usando apenas `X-API-Key`.
 5. O aluno entrega um arquivo pela plataforma. A API cria sua conta técnica e matrícula na primeira entrega, coloca a submissão na fila e permite consultar seu resultado com `X-API-Key`.
 

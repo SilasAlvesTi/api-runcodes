@@ -2,32 +2,39 @@
 
 Este é o caminho completo, na ordem recomendada para uma plataforma parceira.
 
-## 1. Preparar a professora e a turma
+## 1. Preparar a professora e a disciplina
 
-A professora entra no portal Run.codes, cria ou utiliza sua turma e precisa estar matriculada nela como professora. Essas informações não são enviadas pela API.
+A professora precisa ter uma conta confirmada no Run.codes. O administrador cadastra a universidade e suas disciplinas; a plataforma recebe a chave de API e o token da professora pelo painel administrativo.
 
-## 2. Consultar as turmas reais
+## 2. Consultar as disciplinas
 
 ```http
-GET /runcodes/classes/
+GET /runcodes/courses/
 X-API-Key: <platform-token>
 X-Teacher-Token: <teacher-token>
 ```
 
-Selecione um item da resposta e guarde o `runcodes_class_id`.
+Selecione uma disciplina da universidade da professora e guarde o `course_id`.
 
-## 3. Vincular a turma
+## 3. Criar e vincular a turma
 
 ```http
-POST /runcodes/classes/link/
+POST /runcodes/classes/
 X-API-Key: <platform-token>
 X-Teacher-Token: <teacher-token>
 Content-Type: application/json
 
-{"runcodes_class_id": 42}
+{
+  "external_id": "plataforma:turma:eda-2026-a",
+  "course_id": 12,
+  "classroom": "Turma A",
+  "end_date": "2026-12-31"
+}
 ```
 
-A resposta retorna `class.external_id`. Esse é o identificador que representa a turma no restante da integração.
+A resposta retorna `class.external_id`. Esse é o identificador que representa a turma no restante da integração. A turma e a matrícula da professora também aparecem no portal.
+
+Se a turma já tiver sido criada no portal, use `GET /runcodes/classes/` para obter seu `runcodes_class_id` e `POST /runcodes/classes/link/` para vinculá-la. Nesse caminho, a professora precisa estar matriculada na turma como professora.
 
 ## 4. Criar a atividade, anexos e casos
 
@@ -43,4 +50,4 @@ Uma submissão começa em fila. Consulte seu recurso até que `result.status` se
 
 ## Visibilidade no portal
 
-A atividade é criada na turma real do Run.codes e aparece para a professora e administradores como um exercício normal do portal. A integração mantém apenas referências entre os IDs da plataforma e os IDs internos; ela não cria turmas fictícias.
+A atividade é criada na turma real do Run.codes e aparece para a professora e administradores como um exercício normal do portal. A turma criada pela API usa as mesmas tabelas do site; os vínculos da integração mantêm a correspondência entre os IDs da plataforma e os IDs internos.

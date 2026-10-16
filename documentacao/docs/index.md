@@ -2,13 +2,13 @@
 
 <p class="lead">Referência para plataformas educacionais que desejam criar exercícios no Run.codes e usar sua correção automática.</p>
 
-A API conecta uma plataforma parceira — como um LMS ou sistema acadêmico — ao fluxo real do Run.codes. A professora continua trabalhando com sua universidade, disciplina e turma no portal; a plataforma cria exercícios vinculados a essa turma, recebe os arquivos dos alunos e consulta os resultados da correção.
+A API conecta uma plataforma parceira — como um LMS ou sistema acadêmico — ao fluxo real do Run.codes. O administrador cadastra a universidade e as disciplinas; a professora pode criar uma turma pela API ou pelo portal. A plataforma cria exercícios vinculados à turma, recebe os arquivos dos alunos e consulta os resultados da correção.
 
 ## O que a API resolve
 
 | A plataforma faz | A API garante |
 | --- | --- |
-| Usa token docente para identificar a professora, ID real para escolher a turma e IDs próprios para atividade, aluno e tentativa. | Isolamento entre plataformas e mapeamento para os registros do Run.codes. |
+| Usa token docente para identificar a professora, escolhe uma disciplina e cria uma turma, ou vincula uma turma existente. | Isolamento entre plataformas e mapeamento para os registros do Run.codes. |
 | Cria exercícios e casos de teste. | Exercícios reais, visíveis no portal do Run.codes dentro da turma correta. |
 | Envia um arquivo de um aluno durante o prazo da atividade. | Criação técnica do aluno e matrícula automática na primeira entrega, seguida do enfileiramento para correção. |
 | Consulta uma tentativa ou seu histórico. | Estado da compilação, nota, quantidade de casos corretos e resultado por caso. |
@@ -16,14 +16,14 @@ A API conecta uma plataforma parceira — como um LMS ou sistema acadêmico — 
 ## Fluxo em uma linha
 
 ```text
-turma criada no Run.codes → vínculo da turma → atividade → casos de teste → upload → resultado
+disciplina existente → criação ou vínculo da turma → atividade → casos de teste → upload → resultado
 ```
 
 ## Limites intencionais
 
-!!! note "A estrutura institucional não é criada pela API"
+!!! note "Universidades e disciplinas são cadastradas pelo administrador"
 
-    Universidade, disciplina, turma e matrícula da professora pertencem ao portal do Run.codes. A API não possui rotas para criá-las artificialmente.
+    A API cria turmas reais e matricula a professora nas mesmas tabelas usadas pelo portal. Também permite vincular uma turma já criada no site. Universidade e disciplina precisam existir antes da criação da turma.
 
 !!! note "A submissão é sempre um arquivo"
 

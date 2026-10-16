@@ -22,6 +22,7 @@ from core.models import (
     ApiActivity,
     ApiActivityAttachment,
     ApiClient,
+    ApiClass,
     ApiEnrollment,
     ApiParticipant,
     ApiSubmission,
@@ -110,8 +111,8 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
         )
         self.offering = Offering.objects.create(
             course_id=course.id,
-            year=2026,
-            term=2,
+            year=0,
+            term=0,
             classroom="Turma A",
             end_date=(timezone.now() + timedelta(days=90)).date(),
             visible_to_enroll=False,
@@ -185,6 +186,101 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
             "/api/v1/submissions/", payload, format="multipart", **self.platform_headers
         )
 
+    def test_create_class_in_shared_portal_tables_and_retry(self):
+        course = Course.objects.get(code="EDA101")
+        courses = self.http.get("/api/v1/runcodes/courses/", **self.teacher_headers)
+        self.assertEqual(courses.status_code, 200)
+        self.assertEqual(courses.data["courses"], [
+            {"course_id": course.id, "code": course.code, "title": course.title}
+        ])
+        self.assertEqual(
+            self.http.get("/api/v1/runcodes/courses/", **self.platform_headers).status_code,
+            403,
+        )
+
+        payload = {
+            "external_id": "platform:class:eda-b",
+            "course_id": course.id,
+            "classroom": "Turma B",
+            "end_date": (timezone.now() + timedelta(days=120)).date().isoformat(),
+        }
+        response = self.http.post(
+            "/api/v1/runcodes/classes/", payload, format="json", **self.teacher_headers
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["class"]["external_id"], payload["external_id"])
+        self.assertEqual(response.data["runcodes_class"]["university_id"], course.university_id)
+        offering = Offering.objects.get(id=response.data["runcodes_class"]["runcodes_class_id"])
+        self.assertEqual((offering.course_id, offering.year, offering.term), (course.id, 0, 0))
+        self.assertEqual(offering.classroom, "Turma B")
+        self.assertEqual(offering.end_date.isoformat(), payload["end_date"])
+        self.assertTrue(offering.visible_to_enroll)
+        self.assertEqual(len(offering.enrollment_code), 4)
+        self.assertEqual(response.data["runcodes_class"]["enrollment_code"], offering.enrollment_code)
+        self.assertTrue(Enrollment.objects.filter(
+            offering_id=offering.id,
+            user_email="professor@example.test",
+            role=Enrollment.ROLE_PROFESSOR,
+            banned=False,
+        ).exists())
+        self.assertTrue(ApiClass.objects.filter(
+            external_id=payload["external_id"], legacy_offering_id=offering.id
+        ).exists())
+        classes = self.http.get("/api/v1/runcodes/classes/", **self.teacher_headers)
+        created_class = next(item for item in classes.data["classes"] if item["runcodes_class_id"] == offering.id)
+        self.assertTrue(created_class["linked"])
+        self.assertEqual(created_class["class_id"], payload["external_id"])
+        self.assertEqual(created_class["university_id"], course.university_id)
+        self.assertEqual(created_class["enrollment_code"], offering.enrollment_code)
+
+        retry = self.http.post(
+            "/api/v1/runcodes/classes/", payload, format="json", **self.teacher_headers
+        )
+        self.assertEqual(retry.status_code, 200, retry.data)
+        self.assertEqual(retry.data, response.data)
+        self.assertEqual(Offering.objects.count(), 2)
+
+        changed = {**payload, "classroom": "Outro nome"}
+        conflict = self.http.post(
+            "/api/v1/runcodes/classes/", changed, format="json", **self.teacher_headers
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(Offering.objects.count(), 2)
+
+        duplicate = {**payload, "external_id": "platform:class:duplicate"}
+        duplicate_response = self.http.post(
+            "/api/v1/runcodes/classes/", duplicate, format="json", **self.teacher_headers
+        )
+        self.assertEqual(duplicate_response.status_code, 400)
+        self.assertEqual(Offering.objects.count(), 2)
+
+    def test_create_class_rejects_other_university_or_missing_teacher_token(self):
+        other_university = University.objects.create(
+            abbreviation="OTHER", name="Other University", type=1, state="SP"
+        )
+        other_course = Course.objects.create(
+            code="OTHER101", title="Other course", university_id=other_university.id
+        )
+        payload = {
+            "external_id": "platform:class:other",
+            "course_id": other_course.id,
+            "classroom": "Turma A",
+            "end_date": (timezone.now() + timedelta(days=120)).date().isoformat(),
+        }
+        self.assertEqual(
+            self.http.post(
+                "/api/v1/runcodes/classes/", payload, format="json", **self.platform_headers
+            ).status_code,
+            403,
+        )
+        response = self.http.post(
+            "/api/v1/runcodes/classes/", payload, format="json", **self.teacher_headers
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Offering.objects.count(), 1)
+        courses = self.http.get("/api/v1/runcodes/courses/", **self.teacher_headers)
+        self.assertNotIn(other_course.id, [item["course_id"] for item in courses.data["courses"]])
+
     def test_full_flow_from_class_link_to_student_result(self):
         self.assertEqual(self.http.get("/api/v1/health/").status_code, 200)
         allowed = self.http.get("/api/v1/allowed-files/", **self.platform_headers)
@@ -199,6 +295,7 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
         self.assertEqual(classes.status_code, 200)
         self.assertEqual(classes.data["classes"][0]["runcodes_class_id"], self.offering.id)
         self.assertFalse(classes.data["classes"][0]["linked"])
+        self.assertEqual(classes.data["classes"][0]["university_id"], Course.objects.get(id=self.offering.course_id).university_id)
 
         linked = self.http.post(
             "/api/v1/runcodes/classes/link/",
@@ -208,6 +305,10 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
         )
         self.assertEqual(linked.status_code, 201, linked.data)
         class_id = linked.data["class"]["external_id"]
+        self.assertEqual(
+            linked.data["runcodes_class"]["university_id"],
+            Course.objects.get(id=self.offering.course_id).university_id,
+        )
         self.assertEqual(class_id, f"runcodes-class-{self.offering.id}")
         self.assertEqual(Offering.objects.count(), 1)
 
