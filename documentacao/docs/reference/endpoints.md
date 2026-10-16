@@ -6,7 +6,9 @@ Todas as rotas abaixo usam o prefixo `/api/v1`.
 | --- | --- | --- | --- |
 | `GET` | `/health/` | pública | Verificar disponibilidade. |
 | `GET` | `/allowed-files/` | plataforma | Listar formatos aceitos na criação de atividades. |
+| `GET` | `/runcodes/courses/` | plataforma + professora | Listar disciplinas cadastradas para a universidade da professora. |
 | `GET` | `/runcodes/classes/` | plataforma + professora | Listar as turmas reais da professora. |
+| `POST` | `/runcodes/classes/` | plataforma + professora | Criar e vincular uma turma real. |
 | `POST` | `/runcodes/classes/link/` | plataforma + professora | Vincular uma turma real à plataforma. |
 | `GET` | `/activities/` | plataforma | Listar atividades da plataforma. |
 | `POST` | `/activities/` | plataforma + professora | Criar atividade em uma turma vinculada. |
@@ -33,6 +35,54 @@ Resposta `200`:
 {"status": "ok", "service": "runcodes-evaluation-api", "version": "v1"}
 ```
 
+## Listar disciplinas da professora
+
+```http
+GET /runcodes/courses/
+```
+
+Resposta `200`:
+
+```json
+{"courses": [{"course_id": 12, "code": "EDA101", "title": "Estruturas de Dados"}]}
+```
+
+Somente disciplinas já cadastradas pelo administrador e pertencentes à universidade da professora são retornadas. A API não cadastra universidades nem disciplinas.
+
+## Criar turma
+
+```http
+POST /runcodes/classes/
+Content-Type: application/json
+
+{
+  "external_id": "plataforma:turma:eda-2026-a",
+  "course_id": 12,
+  "classroom": "Turma A",
+  "end_date": "2026-12-31"
+}
+```
+
+Resposta `201`:
+
+```json
+{
+  "class": {"external_id": "plataforma:turma:eda-2026-a"},
+  "runcodes_class": {
+    "runcodes_class_id": 42,
+    "classroom": "Turma A",
+    "course_code": "EDA101",
+    "course_title": "Estruturas de Dados",
+    "university_id": 3,
+    "enrollment_code": "A3WX"
+  }
+}
+```
+
+A turma é criada no banco compartilhado com o portal, a professora é matriculada como professora e a turma fica vinculada à plataforma. Use `class.external_id` como `class_id` ao criar atividades. O código de matrícula é gerado pelo servidor, como no portal; o exemplo acima é ilustrativo.
+
+O `external_id` deve ser estável e único na plataforma. Repetir o mesmo pedido retorna a mesma turma com `200`; reutilizar o ID com dados diferentes retorna `409`. O portal grava `year` e `term` como zero, e a API segue a mesma regra. Por isso, uma disciplina não pode ter duas turmas com o mesmo `classroom` nessa configuração. Uma disciplina vinculada a outra plataforma também não pode ser usada para criar turmas por esta plataforma.
+
 ## Listar turmas reais
 
 ```http
@@ -50,8 +100,10 @@ Resposta `200`:
       "end_date": "2026-12-31",
       "course_code": "EDA101",
       "course_title": "Estruturas de Dados",
+      "university_id": 3,
       "university_abbreviation": "FCTEST",
       "university_name": "Universidade de Teste",
+      "enrollment_code": "A3WX",
       "linked": false,
       "class_id": null
     }
@@ -81,7 +133,8 @@ Resposta `201`:
     "runcodes_class_id": 42,
     "classroom": "Turma A",
     "course_code": "EDA101",
-    "course_title": "Estruturas de Dados"
+    "course_title": "Estruturas de Dados",
+    "university_id": 3
   }
 }
 ```

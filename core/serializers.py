@@ -1,5 +1,6 @@
 import hashlib
 import re
+import secrets
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,6 +17,7 @@ from .models import (
     ApiActivity,
     ApiActivityAttachment,
     ApiClass,
+    ApiClient,
     ApiCourse,
     ApiEnrollment,
     ApiParticipant,
@@ -215,7 +217,7 @@ class RunCodesClassLinkSerializer(serializers.Serializer):
         enrollment = validated_data["legacy_enrollment"]
         university_external_id = "runcodes-university-{}".format(course.university_id)
         course_external_id = "runcodes-course-{}".format(course.id)
-        class_external_id = "runcodes-class-{}".format(offering.id)
+        class_external_id = self.context.get("class_external_id") or "runcodes-class-{}".format(offering.id)
         teacher_external_id = "runcodes-teacher-{}".format(short_hash(user.email, 16))
 
         with transaction.atomic():
@@ -275,8 +277,121 @@ class RunCodesClassLinkSerializer(serializers.Serializer):
                 "classroom": offering.classroom,
                 "course_code": course.code,
                 "course_title": course.title,
+                "university_id": course.university_id,
             },
         }
+
+
+class RunCodesClassCreateSerializer(serializers.Serializer):
+    external_id = serializers.CharField(max_length=255)
+    course_id = serializers.IntegerField(min_value=1)
+    classroom = serializers.CharField(max_length=45)
+    end_date = serializers.DateField()
+
+    def validate(self, attrs):
+        user = self.context["request"].runcodes_teacher
+        try:
+            course = Course.objects.get(id=attrs["course_id"])
+        except Course.DoesNotExist:
+            raise serializers.ValidationError({"course_id": "Run.codes course not found."})
+        if user.university_id != course.university_id:
+            raise serializers.ValidationError(
+                {"course_id": "Professor and course belong to different universities."}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        client = request.api_client
+        user = request.runcodes_teacher
+        external_id = validated_data["external_id"]
+
+        with transaction.atomic():
+            # Serialize competing API creations for this course and platform.
+            try:
+                course = Course.objects.select_for_update().get(id=validated_data["course_id"])
+            except Course.DoesNotExist:
+                raise serializers.ValidationError({"course_id": "Run.codes course not found."})
+            if user.university_id != course.university_id:
+                raise serializers.ValidationError(
+                    {"course_id": "Professor and course belong to different universities."}
+                )
+            ApiClient.objects.select_for_update().get(id=client.id)
+            mapped_course = ApiCourse.objects.filter(legacy_course_id=course.id).first()
+            if mapped_course is not None and mapped_course.client_id != client.id:
+                raise serializers.ValidationError(
+                    {"course_id": "This course is already linked by another API platform."}
+                )
+
+            existing = ApiClass.objects.filter(client=client, external_id=external_id).first()
+            if existing is not None:
+                offering = Offering.objects.get(id=existing.legacy_offering_id)
+                enrollment = Enrollment.objects.filter(
+                    offering_id=offering.id,
+                    user_email__iexact=user.email,
+                    role=Enrollment.ROLE_PROFESSOR,
+                    banned=False,
+                ).first()
+                if (
+                    offering.course_id != course.id
+                    or offering.classroom != validated_data["classroom"]
+                    or offering.end_date != validated_data["end_date"]
+                    or enrollment is None
+                ):
+                    raise ExternalIdConflict()
+                return {
+                    "classroom": existing,
+                    "runcodes_class": {
+                        "runcodes_class_id": offering.id,
+                        "classroom": offering.classroom,
+                        "course_code": course.code,
+                        "course_title": course.title,
+                        "university_id": course.university_id,
+                    },
+                    "created": False,
+                    "enrollment_code": offering.enrollment_code,
+                }
+
+            if Offering.objects.filter(
+                course_id=course.id,
+                year=0,
+                term=0,
+                classroom=validated_data["classroom"],
+            ).exists():
+                raise serializers.ValidationError(
+                    {"classroom": "A class with this name already exists for this course."}
+                )
+
+            alphabet = "ABCDEFGHJKLMNPQRSTUVXWYZ123456789"
+            while True:
+                enrollment_code = "".join(secrets.SystemRandom().sample(alphabet, 4))
+                if not Offering.objects.filter(enrollment_code=enrollment_code).exists():
+                    break
+
+            offering = Offering.objects.create(
+                course_id=course.id,
+                year=0,
+                term=0,
+                classroom=validated_data["classroom"],
+                end_date=validated_data["end_date"],
+                visible_to_enroll=True,
+                enrollment_code=enrollment_code,
+                max_students=0,
+                max_exercises=0,
+            )
+            Enrollment.objects.create(
+                offering_id=offering.id,
+                user_email=user.email,
+                role=Enrollment.ROLE_PROFESSOR,
+                banned=False,
+            )
+            serializer = RunCodesClassLinkSerializer(
+                data={"runcodes_class_id": offering.id},
+                context={"request": request, "class_external_id": external_id},
+            )
+            serializer.is_valid(raise_exception=True)
+            linked = serializer.save()
+            return {**linked, "created": True, "enrollment_code": enrollment_code}
 
 
 class AllowedFileSerializer(serializers.ModelSerializer):

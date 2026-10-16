@@ -1,5 +1,6 @@
-# Materiais locais de apoio, documentação de trabalho e demonstrações.
-/materiais/
+# Materiais locais de apoio; o FCTool de demonstração faz parte do ambiente reproduzível.
+/materiais/*
+!/materiais/test-platform/
 /documentacao/site/
 
 # Arquivos de execução e caches locais.

@@ -23,6 +23,7 @@ from .serializers import (
     ActivityAttachmentSerializer,
     ActivitySerializer,
     AllowedFileSerializer,
+    RunCodesClassCreateSerializer,
     RunCodesClassLinkSerializer,
     SubmissionCreateSerializer,
     SubmissionSerializer,
@@ -56,6 +57,18 @@ class AllowedFileListView(generics.ListAPIView):
 
     def get_queryset(self):
         return AllowedFile.objects.filter(available=True).order_by("compilable", "id")
+
+
+class RunCodesCourseListView(APIView):
+    """Lists courses registered by administrators for the teacher's university."""
+
+    def get(self, request):
+        courses = Course.objects.filter(
+            university_id=request.runcodes_teacher.university_id
+        ).exclude(code="RUN0001", title="Run Codes Test").order_by("title", "id")
+        return Response(
+            {"courses": [{"course_id": course.id, "code": course.code, "title": course.title} for course in courses]}
+        )
 
 
 class RunCodesClassListView(APIView):
@@ -100,13 +113,30 @@ class RunCodesClassListView(APIView):
                     "end_date": offering.end_date,
                     "course_code": course.code,
                     "course_title": course.title,
+                    "university_id": university.id,
                     "university_abbreviation": university.abbreviation,
                     "university_name": university.name,
+                    "enrollment_code": offering.enrollment_code,
                     "linked": mapping is not None,
                     "class_id": mapping.external_id if mapping is not None else None,
                 }
             )
         return Response({"classes": classes})
+
+    def post(self, request):
+        serializer = RunCodesClassCreateSerializer(data=request.data, context={"request": request})
+        serializer.is_valid(raise_exception=True)
+        created = serializer.save()
+        return Response(
+            {
+                "class": {"external_id": created["classroom"].external_id},
+                "runcodes_class": {
+                    **created["runcodes_class"],
+                    "enrollment_code": created["enrollment_code"],
+                },
+            },
+            status=201 if created["created"] else 200,
+        )
 
 
 class RunCodesClassLinkView(APIView):

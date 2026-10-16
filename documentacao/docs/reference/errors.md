@@ -22,8 +22,8 @@ Erros de autenticação e controle de acesso usam `detail`:
 
 | Status | Significado | Ação esperada |
 | ---: | --- | --- |
-| `200` | Consulta concluída. | Consumir a resposta. |
-| `201` | Recurso criado ou operação idempotente aceita. | Guardar o ID retornado. |
+| `200` | Consulta concluída ou criação de turma repetida com os mesmos dados. | Consumir a resposta. |
+| `201` | Recurso criado ou outra operação idempotente aceita. | Guardar o ID retornado. |
 | `400` | Dados inválidos ou regra de negócio não atendida. | Corrigir o payload; não repetir cegamente. |
 | `403` | Token ausente, inválido, expirado ou sem autorização. | Renovar/revisar a credencial. |
 | `404` | Recurso não existe ou não pertence à plataforma. | Verificar o ID externo e o token usado. |
@@ -45,8 +45,11 @@ Erros de autenticação e controle de acesso usam `detail`:
 | Prazo encerrado | `{"activity_id": ["Activity submission deadline has passed."]}` |
 | Atividade sem casos de teste | `{"activity_id": ["Activity has no test cases."]}` |
 | Professora sem matrícula na turma | `{"runcodes_class_id": ["Professor is not enrolled in this class."]}` |
+| Disciplina de outra universidade | `{"course_id": ["Professor and course belong to different universities."]}` |
+| Nome de turma já usado na disciplina | `{"classroom": ["A class with this name already exists for this course."]}` |
 | Turma vinculada por outra plataforma | `{"runcodes_class_id": ["This class is already linked by another API platform."]}` |
 | Disciplina vinculada por outra plataforma | `{"runcodes_class_id": ["This course is already linked by another API platform."]}` |
+| Criar turma em disciplina vinculada por outra plataforma | `{"course_id": ["This course is already linked by another API platform."]}` |
 | Anexo maior que 6 MB | `{"file": ["Attachment must not exceed 6000000 bytes."]}` |
 | Nome de anexo repetido no mesmo tipo | `{"file": ["A file with this name already exists for this kind."]}` |
 
@@ -80,12 +83,13 @@ As criações usam o `external_id` como chave de idempotência no escopo da plat
 
 | Operação | Chave |
 | --- | --- |
+| Criar turma | `platform + external_id` |
 | Criar atividade | `platform + external_id` |
 | Criar caso de teste | `activity + external_id` |
 | Adicionar anexo | `activity + external_id` |
 | Criar submissão | `platform + external_id` |
 
-Se uma chamada for repetida com a mesma chave **e os mesmos dados**, a API retorna o recurso existente em vez de criar outro registro. A resposta continua sendo `201`. Se o conteúdo for diferente, retorna `409`; para anexos, a comparação inclui tipo, nome e bytes do arquivo; para submissões, inclui atividade, ID do aluno, nome do arquivo, bytes do arquivo e nome do aluno quando informado. Em uma repetição, `participant_name` pode ser omitido. Uma repetição idêntica da submissão é aceita mesmo após o prazo, pois não cria nova tentativa.
+Se uma chamada for repetida com a mesma chave **e os mesmos dados**, a API retorna o recurso existente em vez de criar outro registro. A criação de turma repetida retorna `200`; as outras operações retornam `201`. Se o conteúdo for diferente, retorna `409`; para anexos, a comparação inclui tipo, nome e bytes do arquivo; para submissões, inclui atividade, ID do aluno, nome do arquivo, bytes do arquivo e nome do aluno quando informado. Em uma repetição, `participant_name` pode ser omitido. Uma repetição idêntica da submissão é aceita mesmo após o prazo, pois não cria nova tentativa.
 
 !!! tip "Use retentativas seguras"
 

@@ -26,7 +26,7 @@ Esse token só é válido para uma professora confirmada no Run.codes e para a p
 | --- | :---: | :---: |
 | Health check | — | — |
 | Tipos de arquivo | obrigatório | — |
-| Listar e vincular turmas | obrigatório | obrigatório |
+| Listar disciplinas; listar, criar ou vincular turmas | obrigatório | obrigatório |
 | Criar atividade | obrigatório | obrigatório |
 | Listar/consultar atividades | obrigatório | — |
 | Criar caso de teste | obrigatório | — |

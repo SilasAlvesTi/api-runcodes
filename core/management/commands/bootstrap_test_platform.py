@@ -65,5 +65,5 @@ class Command(BaseCommand):
         self.stdout.write("Platform professor: professor / Professor123")
         self.stdout.write("Platform students: aluno1 or aluno2 / Aluno123")
         self.stdout.write(
-            "Next step: log in to Run.codes, create a real class, then link it from FCTool."
+            "Next step: register a course as administrator, then create a class in FCTool or in Run.codes."
         )

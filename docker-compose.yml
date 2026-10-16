@@ -82,7 +82,8 @@ services:
       - "8081:8080"
     environment:
       FCTOOL_API_URL: http://api:8000/api/v1
-      FCTOOL_API_KEY: dev-api-key
+      FCTOOL_API_KEY: ${FCTOOL_API_KEY:-dev-api-key}
+      FCTOOL_TEACHER_TOKEN: ${FCTOOL_TEACHER_TOKEN:-dev-teacher-token}
       FCTOOL_SESSION_SECRET: local-fctool-session-secret
     depends_on:
       - api

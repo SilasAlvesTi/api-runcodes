@@ -10,6 +10,7 @@ from .views import (
     HealthView,
     RunCodesClassLinkView,
     RunCodesClassListView,
+    RunCodesCourseListView,
     SubmissionCreateView,
     SubmissionDetailView,
     TestCaseCreateView,
@@ -19,6 +20,7 @@ from .views import (
 urlpatterns = [
     path("health/", HealthView.as_view(), name="v1-health"),
     path("allowed-files/", AllowedFileListView.as_view(), name="v1-allowed-file-list"),
+    path("runcodes/courses/", RunCodesCourseListView.as_view(), name="v1-runcodes-course-list"),
     path("runcodes/classes/", RunCodesClassListView.as_view(), name="v1-runcodes-class-list"),
     path("runcodes/classes/link/", RunCodesClassLinkView.as_view(), name="v1-runcodes-class-link"),
     path("activities/", ActivityCreateView.as_view(), name="v1-activity-create"),
