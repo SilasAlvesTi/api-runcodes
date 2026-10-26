@@ -19,6 +19,8 @@ Todas as rotas abaixo usam o prefixo `/api/v1`.
 | `POST` | `/activities/{activity_id}/test-cases/` | plataforma | Criar caso de teste. |
 | `POST` | `/submissions/` | plataforma | Enviar arquivo para correção. |
 | `GET` | `/submissions/{external_id}/` | plataforma | Consultar resultado de uma tentativa. |
+| `GET` | `/submissions/{external_id}/file/` | plataforma | Obter o arquivo original enviado pelo aluno. |
+| `GET` | `/submissions/{external_id}/source/` | plataforma | Obter o código enviado em JSON para exibição. |
 | `GET` | `/activities/{activity_id}/submissions/` | plataforma | Consultar histórico de um aluno na atividade. |
 
 Consulte [Autenticação](../authentication.md) para os headers de cada nível de acesso.
@@ -191,6 +193,18 @@ GET /submissions/{external_id}/
 ```
 
 Resposta `200`: objeto de submissão com `result`. Consulte [Resultados](../guides/results.md).
+
+### Obter o arquivo enviado
+
+    GET /submissions/{external_id}/file/
+
+Retorna os bytes do arquivo original, sem envoltório JSON. Arquivos de código reconhecidos como texto são servidos como `text/plain`; arquivos como ZIP são enviados para download. O acesso exige a chave da plataforma que recebeu a submissão. Consulte [Resultados](../guides/results.md#arquivo-da-submissao).
+
+### Exibir o código enviado
+
+    GET /submissions/{external_id}/source/
+
+Retorna JSON com `filename`, `files` e `omitted_files`. Cada item de `files` traz o caminho e o conteúdo textual de um arquivo. Se o envio foi um ZIP, os arquivos de texto internos são listados separadamente. Consulte [Resultados](../guides/results.md#visualizar-o-codigo-enviado).
 
 ### Histórico por atividade e aluno
 

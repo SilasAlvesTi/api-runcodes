@@ -51,6 +51,37 @@ O recurso pode ser consultado logo após o upload. Enquanto a correção ocorre,
 
 Cada item de `cases` traz `test_case_id`, `status`, `status_message`, `cpu_time`, `memory_used` e `error`. Os códigos de `cases[].status` são `0` (incorreto), `1` (correto) e `2` (saída malformada). `cpu_time` é uma string decimal; `memory_used` é um inteiro. Campos de mensagem podem ser vazios ou nulos conforme o estágio da correção.
 
+## Visualizar o código enviado
+
+Para apresentar o código em uma interface, consulte:
+
+    GET /submissions/{submission_external_id}/source/
+    X-API-Key: <platform-token>
+
+Resposta para um arquivo de código:
+
+    {
+      "external_id": "platform:submission:1001",
+      "filename": "soma_dois_numeros.py",
+      "files": [
+        {"path": "soma_dois_numeros.py", "content": "a, b = map(int, input().split())\nprint(a + b)\n"}
+      ],
+      "omitted_files": []
+    }
+
+O mesmo formato é usado para ZIP: cada arquivo de texto interno aparece em `files` com seu caminho. Arquivos binários são listados em `omitted_files`. O conteúdo é devolvido como texto no JSON; a plataforma decide como apresentá-lo. Na interface, exiba esse conteúdo como texto, sem interpretá-lo como HTML.
+
+A pré-visualização lê no máximo 1 MB do arquivo original, 2 MB do conteúdo expandido e 50 entradas de um ZIP. Arquivos acima desses limites retornam `413`. Um ZIP inválido retorna `400`; um arquivo único que não contém texto retorna `415`.
+
+## Arquivo da submissão
+
+Para obter o mesmo arquivo enviado pelo aluno:
+
+    curl -H "X-API-Key: <platform-token>" \
+      "http://localhost:8000/api/v1/submissions/platform:submission:1001/file/"
+
+A resposta contém o arquivo original, sem JSON. Essa rota é opcional para uma plataforma que deseje oferecer download além da visualização. O identificador na URL é o `external_id` da submissão. A API só permite acessar arquivos de submissões pertencentes à plataforma autenticada.
+
 ## Estados da submissão
 
 | Código | Estado | Recomendação da plataforma |
