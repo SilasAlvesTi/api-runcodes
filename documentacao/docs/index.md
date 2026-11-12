@@ -1,47 +1,56 @@
 # Run.codes API
 
-<p class="lead">Referência para plataformas educacionais que desejam criar exercícios no Run.codes e usar sua correção automática.</p>
+A Run.codes API permite que uma plataforma educacional (LMS, sistema acadêmico, ambiente de exercícios) use a correção automática de código do Run.codes sem que docentes e alunos precisem acessar o portal.
 
-A API conecta uma plataforma parceira — como um LMS ou sistema acadêmico — ao fluxo real do Run.codes. O administrador cadastra a universidade e as disciplinas; a professora pode criar uma turma pela API ou pelo portal. A plataforma cria exercícios vinculados à turma, recebe os arquivos dos alunos e consulta os resultados da correção.
+Com a API, a plataforma parceira:
 
-## O que a API resolve
+- consulta as disciplinas da universidade da docente e cria turmas, ou vincula turmas que já existem no portal;
+- cria exercícios, anexos e casos de teste nessas turmas;
+- envia os arquivos dos alunos para correção;
+- consulta nota, compilação e resultado de cada caso de teste;
+- recupera o arquivo enviado ou o código-fonte para exibição.
 
-| A plataforma faz | A API garante |
-| --- | --- |
-| Usa token docente para identificar a professora, escolhe uma disciplina e cria uma turma, ou vincula uma turma existente. | Isolamento entre plataformas e mapeamento para os registros do Run.codes. |
-| Cria exercícios e casos de teste. | Exercícios reais, visíveis no portal do Run.codes dentro da turma correta. |
-| Envia um arquivo de um aluno durante o prazo da atividade. | Criação técnica do aluno e matrícula automática na primeira entrega, seguida do enfileiramento para correção. |
-| Consulta uma tentativa ou seu histórico. | Estado da compilação, nota, quantidade de casos corretos e resultado por caso. |
+Tudo o que a API cria fica gravado nas mesmas tabelas e no mesmo armazenamento do portal. Uma turma ou atividade criada pela integração aparece no Run.codes como qualquer outra.
 
-## Fluxo em uma linha
+## Fluxo resumido
 
 ```text
-disciplina existente → criação ou vínculo da turma → atividade → casos de teste → upload → resultado
+disciplina (cadastrada pelo administrador)
+  └─ turma ............ POST /runcodes/classes/  ou  POST /runcodes/classes/link/
+      └─ atividade .... POST /activities/
+          ├─ anexos ... POST /activities/{activity_id}/attachments/
+          ├─ casos .... POST /activities/{activity_id}/test-cases/
+          └─ entregas . POST /submissions/  →  GET /submissions/{submission_id}/
 ```
 
-## Limites intencionais
-
-!!! note "Universidades e disciplinas são cadastradas pelo administrador"
-
-    A API cria turmas reais e matricula a professora nas mesmas tabelas usadas pelo portal. Também permite vincular uma turma já criada no site. Universidade e disciplina precisam existir antes da criação da turma.
-
-!!! note "A submissão é sempre um arquivo"
-
-    `POST /submissions/` aceita somente `multipart/form-data`. Não há envio de código-fonte em JSON.
-
-!!! note "O aluno não precisa ter conta no portal"
-
-    Na primeira entrega, a plataforma informa o ID e nome do aluno. A API cria o usuário técnico e a matrícula naquela turma. Esse usuário existe para a correção; o aluno não precisa acessar o portal.
+O passo a passo completo está em [Fluxo de integração](workflow.md).
 
 ## Endereço base
 
-| Ambiente | URL |
+| Ambiente | URL base |
 | --- | --- |
 | Desenvolvimento local | `http://localhost:8000/api/v1` |
 
-## Próximos passos
+Todas as rotas desta documentação são relativas a essa URL e **terminam com barra** (`/activities/`, não `/activities`).
 
-1. Leia [Pré-requisitos e dados](getting-started.md).
-2. Configure os headers em [Autenticação](authentication.md).
-3. Siga o [Fluxo de integração](workflow.md).
-4. Consulte [Endpoints](reference/endpoints.md) durante a implementação.
+## O que a API não faz
+
+!!! note "Universidades e disciplinas são cadastradas pelo administrador do Run.codes"
+    A API cria turmas, mas só dentro de disciplinas que já existem e pertencem à universidade da docente.
+
+!!! note "Não há edição nem exclusão"
+    Turmas, atividades, anexos, casos de teste e submissões só podem ser criados e consultados. Planeje a atividade, inclusive os casos de teste, antes de abrir as entregas.
+
+!!! note "Submissões são sempre arquivos"
+    `POST /submissions/` aceita somente `multipart/form-data`. Não existe envio de código-fonte em JSON.
+
+!!! note "O aluno não tem login"
+    Na primeira entrega, a API cria um usuário técnico e a matrícula na turma. Esse usuário existe só para a correção.
+
+## Por onde começar
+
+1. [Pré-requisitos e identificadores](getting-started.md): o que precisa existir antes da primeira chamada.
+2. [Autenticação](authentication.md): os dois tokens e quando cada um é exigido.
+3. [Fluxo de integração](workflow.md): a ordem das chamadas.
+4. Guias de implementação: [Turmas](guides/classes.md), [Atividades](guides/activities.md), [Submissões](guides/submissions.md) e [Resultados](guides/results.md).
+5. [Referência de endpoints](reference/endpoints.md) e [Erros e limites](reference/errors.md) para consultar durante o desenvolvimento.

@@ -1,41 +1,41 @@
-# Atividades e casos de teste
+# Atividades, anexos e casos de teste
 
-## Consultar tipos de arquivo
+Uma atividade corresponde a um exercício do Run.codes dentro de uma turma vinculada. Depois de criada, recebe anexos (opcionais) e casos de teste (pelo menos um, antes das entregas).
 
-Use esta rota antes de construir a tela de criação de atividade:
+!!! warning "Não há edição nem exclusão"
+    A API não altera nem remove atividades, anexos ou casos de teste. Revise tudo antes de abrir a atividade para os alunos.
+
+## 1. Escolher os tipos de arquivo
 
 ```http
 GET /allowed-files/
-X-API-Key: <platform-token>
+X-API-Key: <chave-da-plataforma>
 ```
-
-Resposta:
 
 ```json
 [
   {"id": 1, "name": "Python 3", "extension": "py", "compilable": true},
   {"id": 2, "name": "C", "extension": "c", "compilable": true},
-  {"id": 5, "name": "Makefile", "extension": "zip", "compilable": true}
+  {"id": 5, "name": "Makefile", "extension": "zip", "compilable": true},
+  {"id": 9, "name": "PDF", "extension": "pdf", "compilable": false}
 ]
 ```
 
-Filtre os formatos pelo campo `compilable`: use `true` para atividades `compilable` e `false` para `simple_file`. Envie em `allowed_files` o nome exibido ou a extensão, por exemplo `"Python 3"` ou `"py"`.
+Use os itens com `compilable: true` em atividades `compilable` e os com `compilable: false` em atividades `simple_file`. Em `allowed_files`, envie o `name` ou a `extension` de cada tipo (`"Python 3"` ou `"py"`), sem diferenciar maiúsculas de minúsculas.
 
-## Criar atividade
+## 2. Criar a atividade
+
+Exige `X-API-Key` **e** `X-Teacher-Token`. A docente precisa ser professor(a) da turma informada.
 
 ```http
 POST /activities/
-X-API-Key: <platform-token>
-X-Teacher-Token: <teacher-token>
 Content-Type: application/json
-```
 
-```json
 {
-  "external_id": "platform:activity:sum-1",
-  "class_id": "runcodes-class-42",
+  "external_id": "fctool:activity:42",
+  "class_id": "fctool:class:eda-2026-a",
   "title": "Soma de dois números",
-  "description": "Leia dois inteiros e imprima a soma.",
+  "description": "Leia dois inteiros e imprima a **soma**.",
   "allowed_files": ["py"],
   "exercise_type": "compilable",
   "starts_at": "2026-10-01T08:00:00-03:00",
@@ -45,99 +45,68 @@ Content-Type: application/json
 }
 ```
 
-| Campo | Obrigatório | Descrição |
-| --- | :---: | --- |
-| `external_id` | sim | ID estável da atividade na plataforma. |
-| `class_id` | sim | `class.external_id` retornado pelo vínculo da turma. |
-| `title` | sim | Título, entre 5 e 255 caracteres. |
-| `description` | não | Enunciado da atividade. Padrão: vazio. |
-| `allowed_files` | sim | Lista não vazia de formatos aceitos. |
-| `exercise_type` | não | `compilable` (padrão) ou `simple_file`. |
-| `starts_at` | sim | Abertura em ISO 8601 com deslocamento de fuso, por exemplo `-03:00`. |
-| `ends_at` | sim | Encerramento em ISO 8601 com deslocamento de fuso; deve ser posterior à abertura. |
-| `show_before_opening` | não | Mostra atividade antes da abertura. Padrão: `false`. |
-| `markdown` | não | Interpreta descrição como Markdown. Padrão: `true`. |
+Os campos estão detalhados na [referência](../reference/endpoints.md#criar-atividade). Alguns comportamentos importantes:
 
-Resposta `201`:
+- **Datas:** envie sempre com fuso (`-03:00`). Sem fuso, a data é interpretada no fuso do servidor. As respostas trazem o horário no fuso do servidor, com deslocamento explícito.
+- **Tipo `simple_file`:** cria o exercício no portal, mas `POST /submissions/` recusa entregas para ele. Para correção automática, use `compilable` (padrão).
+- **Repetição:** repetir a criação com os mesmos dados devolve a atividade existente com `201`. Qualquer diferença com o mesmo `external_id` devolve `409`.
+
+Depois de criada, a atividade pode ser consultada com `GET /activities/{activity_id}/` e aparece em `GET /activities/`, que lista todas as atividades da plataforma.
+
+## 3. Adicionar anexos (opcional)
+
+Há dois tipos de anexo, enviados pela mesma rota:
+
+| `kind` | Uso | Quem vê |
+| --- | --- | --- |
+| `statement` | Material do enunciado (PDF, imagem, dados de exemplo). Aparece para download no exercício do portal. | Alunos |
+| `compilation` | Arquivo auxiliar que o motor copia para o diretório da submissão antes de compilar (`Makefile`, biblioteca, código de apoio). | Só o motor de correção |
+
+```sh
+curl -X POST "$BASE_URL/activities/fctool:activity:42/attachments/" \
+  -H "X-API-Key: $API_KEY" \
+  -F "external_id=fctool:attachment:42:enunciado" \
+  -F "kind=statement" \
+  -F "file=@enunciado.pdf"
+```
 
 ```json
 {
-  "external_id": "platform:activity:sum-1",
-  "class_id": "runcodes-class-42",
-  "title": "Soma de dois números",
-  "description": "Leia dois inteiros e imprima a soma.",
-  "allowed_files": ["py"],
-  "exercise_type": "compilable",
-  "starts_at": "2026-10-01T08:00:00-03:00",
-  "ends_at": "2026-12-31T23:59:59-03:00",
-  "show_before_opening": false,
-  "markdown": true,
-  "test_case_count": 0,
-  "created_at": "2026-09-27T12:00:00-03:00"
-}
-```
-
-!!! warning "Atividades `simple_file`"
-
-    Esse tipo cria o exercício no portal, mas `POST /submissions/` desta API não aceita envios para ele. Para receber e corrigir submissões pela integração, use `compilable`.
-
-Horários são armazenados no fuso configurado do Run.codes e devolvidos com deslocamento explícito. Se a entrada não trouxer deslocamento, a API a interpreta no fuso local configurado; prefira sempre informar o fuso.
-
-A API não oferece alteração nem exclusão de atividades. Planeje os casos de teste e os arquivos auxiliares antes de começar a receber submissões; a API também não oferece alteração ou exclusão deles.
-
-## Adicionar anexos ao exercício
-
-Depois de criar a atividade, envie os arquivos separadamente. O token da professora não é necessário nesta etapa.
-
-```http
-POST /activities/{activity_id}/attachments/
-X-API-Key: <platform-token>
-Content-Type: multipart/form-data
-```
-
-| Campo | Obrigatório | Descrição |
-| --- | :---: | --- |
-| `external_id` | sim | ID estável do anexo dentro da atividade, definido pela plataforma. |
-| `kind` | sim | `statement` para anexo do enunciado ou `compilation` para arquivo auxiliar de compilação. |
-| `file` | sim | Arquivo binário, com nome de até 150 caracteres e tamanho máximo de 6.000.000 bytes. |
-
-`activity_id` é o `external_id` da atividade. Exemplo com `curl`:
-
-```bash
-curl -X POST "$BASE_URL/activities/platform:activity:sum-1/attachments/" \
-  -H "X-API-Key: $PLATFORM_TOKEN" \
-  -F 'external_id=platform:attachment:sum-1:guide' \
-  -F 'kind=statement' \
-  -F 'file=@guia.pdf'
-```
-
-Resposta `201`:
-
-```json
-{
-  "external_id": "platform:attachment:sum-1:guide",
+  "external_id": "fctool:attachment:42:enunciado",
   "kind": "statement",
-  "filename": "guia.pdf",
+  "filename": "enunciado.pdf",
   "size_bytes": 24012,
-  "created_at": "2026-10-01T12:00:00-03:00"
+  "created_at": "2026-09-27T12:01:00-03:00"
 }
 ```
 
-Os anexos `statement` são registrados no exercício do portal e aparecem para download no enunciado. Os arquivos `compilation` são registrados como auxiliares e o motor os copia para o diretório da submissão antes da compilação; por exemplo, um `Makefile` ou código de apoio. Eles não são uma submissão do aluno e não alteram os formatos de entrega escolhidos em `allowed_files`. Use um nome de arquivo único por tipo e atividade. A API não substitui nem exclui anexos: repetir o mesmo `external_id` com os mesmos bytes e metadados retorna `201`, enquanto mudar qualquer dado retorna `409`.
+Regras:
 
-Para exibir os anexos na plataforma, consulte `GET /activities/{activity_id}/attachments/` (array com os mesmos campos da resposta acima) e faça o download autenticado por `GET /activities/{activity_id}/attachments/{attachment_id}/download/`. A plataforma deve intermediar o download para o aluno, sem expor sua chave de API no navegador. Exiba ao aluno apenas anexos `statement`; arquivos `compilation` são operacionais.
+- tamanho máximo de **6.000.000 bytes**;
+- nome de arquivo com até 150 caracteres, sem `/`, `\`, quebras de linha, caracteres de controle ou espaços nas pontas;
+- o nome do arquivo não pode se repetir dentro do mesmo `kind` na atividade, pois é ele que identifica o arquivo no portal e no motor;
+- anexos `compilation` não mudam os formatos aceitos em `allowed_files`.
 
-## Criar caso de teste
+### Listar e baixar anexos
 
 ```http
-POST /activities/{activity_id}/test-cases/
-X-API-Key: <platform-token>
-Content-Type: application/json
+GET /activities/fctool:activity:42/attachments/
+GET /activities/fctool:activity:42/attachments/fctool:attachment:42:enunciado/download/
 ```
 
-```json
+A listagem devolve um array com os metadados de cada anexo, em ordem de criação. O download devolve o conteúdo binário com `Content-Disposition: attachment` e o nome original do arquivo.
+
+!!! tip "Intermedeie o download"
+    O download exige `X-API-Key`, então o navegador do aluno não pode chamá-lo diretamente. O servidor da plataforma deve baixar o arquivo e repassá-lo. Mostre ao aluno apenas os anexos `statement`.
+
+## 4. Cadastrar casos de teste
+
+```http
+POST /activities/fctool:activity:42/test-cases/
+Content-Type: application/json
+
 {
-  "external_id": "platform:case:sum-1:1",
+  "external_id": "fctool:case:42:1",
   "input": "2 3\n",
   "expected_output": "5\n",
   "timeout_seconds": 5,
@@ -147,22 +116,19 @@ Content-Type: application/json
 }
 ```
 
-| Campo | Obrigatório | Padrão | Descrição |
-| --- | :---: | --- | --- |
-| `external_id` | sim | — | ID do caso dentro da atividade. |
-| `input` | não | `""` | Entrada enviada ao programa. |
-| `expected_output` | não | `""` | Saída esperada. |
-| `timeout_seconds` | não | `5` | Limite de CPU do caso, em segundos; inteiro maior ou igual a `1`. |
-| `show_input` | não | `false` | Exibe a entrada ao aluno. |
-| `show_expected_output` | não | `false` | Exibe a saída esperada. |
-| `show_user_output` | não | `false` | Exibe a saída produzida pelo aluno. |
-
-Resposta `201`:
-
 ```json
 {
-  "external_id": "platform:case:sum-1:1",
-  "activity_id": "platform:activity:sum-1",
+  "external_id": "fctool:case:42:1",
+  "activity_id": "fctool:activity:42",
   "created_at": "2026-09-27T12:02:00-03:00"
 }
 ```
+
+- O programa do aluno recebe `input` pela entrada padrão, e sua saída é comparada com `expected_output`.
+- Caracteres `\r` são removidos da entrada e da saída esperada. Use `\n` como quebra de linha.
+- `timeout_seconds` é o limite de tempo de CPU do caso (inteiro, mínimo `1`, padrão `5`).
+- As opções `show_*` controlam o que o aluno vê no portal. Elas valem `false` por padrão.
+- Não existe rota para listar os casos; o total aparece em `test_case_count` da atividade.
+
+!!! warning "Pelo menos um caso de teste"
+    A API recusa entregas para atividades sem casos de teste. Sem essa proteção, o motor daria nota máxima a qualquer envio.

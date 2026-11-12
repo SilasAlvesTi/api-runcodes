@@ -1,21 +1,21 @@
-# Consultar resultados
+# Resultados e código enviado
 
-## Consultar uma submissão
+## Acompanhar a correção
+
+A correção é assíncrona. Depois do `201` de `POST /submissions/`, consulte a submissão até que `result.status` seja final:
 
 ```http
-GET /submissions/{submission_external_id}/
-X-API-Key: <platform-token>
+GET /submissions/fctool:submission:98765/
+X-API-Key: <chave-da-plataforma>
 ```
-
-O recurso pode ser consultado logo após o upload. Enquanto a correção ocorre, o mesmo contrato é retornado com um `result.status` diferente.
 
 ```json
 {
-  "external_id": "platform:submission:1001",
-  "activity_id": "platform:activity:sum-1",
-  "participant_id": "platform:student:20261234",
-  "filename": "soma_dois_numeros.py",
-  "created_at": "2026-09-27T12:10:00-03:00",
+  "external_id": "fctool:submission:98765",
+  "activity_id": "fctool:activity:42",
+  "participant_id": "fctool:student:20261234",
+  "filename": "soma.py",
+  "created_at": "2026-10-02T14:10:00-03:00",
   "result": {
     "status": 5,
     "corrects": 1,
@@ -25,7 +25,7 @@ O recurso pode ser consultado logo após o upload. Enquanto a correção ocorre,
     "compiled_error": "",
     "cases": [
       {
-        "test_case_id": "platform:case:sum-1:1",
+        "test_case_id": "fctool:case:42:1",
         "status": 1,
         "status_message": "",
         "cpu_time": "0.0040",
@@ -37,111 +37,122 @@ O recurso pode ser consultado logo após o upload. Enquanto a correção ocorre,
 }
 ```
 
-## Campos de resultado
+!!! tip "Intervalo de consulta"
+    Consulte a cada poucos segundos, aumentando o intervalo progressivamente (por exemplo 2 s, 4 s, 8 s, até 30 s). As consultas contam no limite geral da plataforma (padrão `120/min`).
 
-| Campo | Descrição |
-| --- | --- |
-| `status` | Estado do commit no motor de correção. |
-| `corrects` | Quantidade de casos corretos, quando calculada. |
-| `score` | Nota numérica de 0 a 10 calculada pelo motor. Enquanto está em fila, o valor inicial `0.0` ainda não é nota final. |
-| `compiled` | Indica se o código compilou. Pode ser `null` enquanto está em fila. |
-| `compiled_message` | Mensagem de compilação, quando disponível. |
-| `compiled_error` | Erro de compilação, quando existente. |
-| `cases` | Resultado individual de cada caso de teste. Pode estar vazio até o processamento. |
+### Estados (`result.status`)
 
-Cada item de `cases` traz `test_case_id`, `status`, `status_message`, `cpu_time`, `memory_used` e `error`. Os códigos de `cases[].status` são `0` (incorreto), `1` (correto) e `2` (saída malformada). `cpu_time` é uma string decimal; `memory_used` é um inteiro. Campos de mensagem podem ser vazios ou nulos conforme o estágio da correção.
+| Código | Estado | Final? | O que a plataforma deve fazer |
+| ---: | --- | :---: | --- |
+| `0` | Na fila | não | Continuar consultando. |
+| `11` | Inicializando | não | Continuar consultando. |
+| `1` | Compilando | não | Continuar consultando. |
+| `2` | Compilado | não | Continuar consultando. |
+| `3`, `10` | Executando | não | Continuar consultando. |
+| `5` | Concluído, todos os casos corretos | sim | Exibir a nota e os casos. |
+| `4` | Concluído, algum caso incorreto | sim | Exibir a nota parcial e os casos. |
+| `6` | Erro (por exemplo, de compilação) | sim | Exibir `compiled_error`/`compiled_message`. A nota é zero. |
+| `7` | Aguardando avaliação manual | sim | Não há nota automática. Não ocorre em atividades `compilable` criadas pela API. |
+| `8` | Marcado como plágio | sim | Seguir a política da plataforma. |
+| `9` | Erro de servidor | sim | Permitir nova tentativa (novo `external_id`) ou acionar o suporte. |
 
-## Visualizar o código enviado
+### Campos de `result`
 
-Para apresentar o código em uma interface, consulte:
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `status` | inteiro | Estado da correção (tabela acima). |
+| `corrects` | inteiro | Quantidade de casos corretos. Vale `0` até a execução. |
+| `score` | número | Nota de 0 a 10. O `0.0` inicial **não** é nota final: só confie nele em estado final. |
+| `compiled` | booleano ou `null` | Se o código compilou. Vale `null` antes da compilação. |
+| `compiled_message` | string ou `null` | Saída do compilador, quando houver. |
+| `compiled_error` | string | Erro de compilação, quando houver. |
+| `cases` | array | Resultado por caso de teste. Fica vazio até a execução. |
 
-    GET /submissions/{submission_external_id}/source/
-    X-API-Key: <platform-token>
+### Campos de `cases[]`
 
-Resposta para um arquivo de código:
+| Campo | Tipo | Descrição |
+| --- | --- | --- |
+| `test_case_id` | string | `external_id` do caso de teste. Um caso criado direto no portal aparece com o ID interno do Run.codes. |
+| `status` | inteiro | `0` incorreto, `1` correto, `2` saída malformada. |
+| `status_message` | string ou `null` | Mensagem do motor para o caso. |
+| `cpu_time` | string decimal | Tempo de CPU em segundos, com 4 casas (`"0.0040"`). |
+| `memory_used` | inteiro | Memória usada, como informada pelo motor. |
+| `error` | string | Erro de execução do caso, quando houver. |
 
-    {
-      "external_id": "platform:submission:1001",
-      "filename": "soma_dois_numeros.py",
-      "files": [
-        {"path": "soma_dois_numeros.py", "content": "a, b = map(int, input().split())\nprint(a + b)\n"}
-      ],
-      "omitted_files": []
-    }
+Ao mostrar resultados ao aluno, respeite as opções `show_input`, `show_expected_output` e `show_user_output` definidas em cada caso de teste.
 
-O mesmo formato é usado para ZIP: cada arquivo de texto interno aparece em `files` com seu caminho. Arquivos binários são listados em `omitted_files`. O conteúdo é devolvido como texto no JSON; a plataforma decide como apresentá-lo. Na interface, exiba esse conteúdo como texto, sem interpretá-lo como HTML.
-
-A pré-visualização lê no máximo 1 MB do arquivo original, 2 MB do conteúdo expandido e 50 entradas de um ZIP. Arquivos acima desses limites retornam `413`. Um ZIP inválido retorna `400`; um arquivo único que não contém texto retorna `415`.
-
-## Arquivo da submissão
-
-Para obter o mesmo arquivo enviado pelo aluno:
-
-    curl -H "X-API-Key: <platform-token>" \
-      "http://localhost:8000/api/v1/submissions/platform:submission:1001/file/"
-
-A resposta contém o arquivo original, sem JSON. Essa rota é opcional para uma plataforma que deseje oferecer download além da visualização. O identificador na URL é o `external_id` da submissão. A API só permite acessar arquivos de submissões pertencentes à plataforma autenticada.
-
-## Estados da submissão
-
-| Código | Estado | Recomendação da plataforma |
-| ---: | --- | --- |
-| `0` | Em fila | Continue consultando. |
-| `1` | Compilando | Continue consultando. |
-| `2` | Compilado | Continue consultando. |
-| `3` ou `10` | Executando | Continue consultando. |
-| `5` | Concluído com todos os casos corretos | Exiba a nota e os resultados. |
-| `4` | Concluído com algum caso incorreto | Exiba a nota parcial e os resultados. |
-| `6` | Erro | Exiba a mensagem técnica disponível. |
-| `7` | Aguardando avaliação manual | Não há nota automática final; esse estado não é produzido por `POST /submissions/` para atividades `compilable`. |
-| `8` | Marcado como plágio | Trate conforme a política da plataforma. |
-| `9` | Erro de servidor | Permita nova tentativa ou solicite reprocessamento. |
-| `11` | Inicializando | Continue consultando. |
-
-Os estados `4`, `5`, `6`, `7`, `8` e `9` são terminais para a consulta automática. Com erro de compilação (`6`), o motor atribui nota zero. A API exige pelo menos um caso de teste antes do primeiro envio: sem essa proteção, o motor consideraria uma atividade sem casos como nota máxima.
-
-## Histórico de um aluno
+## Histórico de um aluno na atividade
 
 ```http
-GET /activities/{activity_external_id}/submissions/?participant_id={participant_id}
-X-API-Key: <platform-token>
+GET /activities/fctool:activity:42/submissions/?participant_id=fctool:student:20261234
 ```
-
-Resposta:
 
 ```json
 {
-  "activity_id": "platform:activity:sum-1",
-  "participant_id": "platform:student:20261234",
+  "activity_id": "fctool:activity:42",
+  "participant_id": "fctool:student:20261234",
   "count": 1,
   "submissions": [
     {
-      "external_id": "platform:submission:1001",
-      "activity_id": "platform:activity:sum-1",
-      "participant_id": "platform:student:20261234",
-      "filename": "soma_dois_numeros.py",
-      "created_at": "2026-09-27T12:10:00-03:00",
-      "result": {
-        "status": 5,
-        "corrects": 1,
-        "score": 10.0,
-        "compiled": true,
-        "compiled_message": "",
-        "compiled_error": "",
-        "cases": [
-          {
-            "test_case_id": "platform:case:sum-1:1",
-            "status": 1,
-            "status_message": "",
-            "cpu_time": "0.0040",
-            "memory_used": 1024,
-            "error": ""
-          }
-        ]
-      }
+      "external_id": "fctool:submission:98765",
+      "activity_id": "fctool:activity:42",
+      "participant_id": "fctool:student:20261234",
+      "filename": "soma.py",
+      "created_at": "2026-10-02T14:10:00-03:00",
+      "result": {"status": 5, "corrects": 1, "score": 10.0, "...": "..."}
     }
   ]
 }
 ```
 
-As submissões são ordenadas da mais recente para a mais antiga. `participant_id` é obrigatório; sem ele, a API retorna `400`.
+As submissões vêm da mais recente para a mais antiga, no mesmo formato de `GET /submissions/{submission_id}/`. Sem `participant_id`, a API responde `400`. Um aluno que nunca entregou devolve `count: 0`.
+
+## Exibir o código enviado
+
+`GET /submissions/{submission_id}/source/` devolve o conteúdo textual do envio em JSON, pronto para um visualizador de código:
+
+```http
+GET /submissions/fctool:submission:98765/source/
+```
+
+```json
+{
+  "external_id": "fctool:submission:98765",
+  "filename": "soma.py",
+  "files": [
+    {"path": "soma.py", "content": "a, b = map(int, input().split())\nprint(a + b)\n"}
+  ],
+  "omitted_files": []
+}
+```
+
+Para um `.zip`, cada arquivo de texto interno vira um item de `files` com seu caminho relativo (`src/main.c`). Imagens, binários, arquivos com caminho inseguro (absoluto ou com `..`) e arquivos que não podem ser lidos como texto aparecem apenas pelo nome em `omitted_files`. Diretórios são ignorados.
+
+O texto é lido como UTF-8 (com ou sem BOM) ou, se isso falhar, como Latin-1.
+
+!!! danger "Exiba como texto"
+    `content` é texto enviado pelo aluno. Renderize-o como texto puro (por exemplo, em `<pre>` ou num editor de código), nunca como HTML.
+
+Limites da pré-visualização:
+
+| Limite | Valor | Resposta se excedido |
+| --- | --- | --- |
+| Tamanho do arquivo original | 1.000.000 bytes | `413` |
+| Conteúdo descompactado lido de um ZIP | 2.000.000 bytes | `413` |
+| Entradas em um ZIP (incluindo diretórios) | 50 | `413` |
+| ZIP corrompido ou com compressão não suportada | — | `400` |
+| Arquivo único que não é texto | — | `415` |
+
+## Baixar o arquivo original
+
+`GET /submissions/{submission_id}/file/` devolve exatamente os bytes enviados pelo aluno, sem JSON:
+
+```sh
+curl -OJ "$BASE_URL/submissions/fctool:submission:98765/file/" -H "X-API-Key: $API_KEY"
+```
+
+- Arquivos reconhecidos como texto (`.py`, `.c`, `.txt` etc.) são servidos como `text/plain; charset=utf-8`, com `Content-Disposition: inline`.
+- Os demais (por exemplo `.zip`) são servidos como `application/octet-stream`, com `Content-Disposition: attachment`.
+- A resposta sempre traz `Cache-Control: private, no-store` e `X-Content-Type-Options: nosniff`.
+
+Como as demais rotas, ela exige `X-API-Key`. Para oferecer download ao aluno ou à docente, o servidor da plataforma deve intermediar a requisição.
