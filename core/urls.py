@@ -13,6 +13,8 @@ from .views import (
     RunCodesCourseListView,
     SubmissionCreateView,
     SubmissionDetailView,
+    SubmissionFileView,
+    SubmissionSourceView,
     TestCaseCreateView,
 )
 
@@ -47,4 +49,6 @@ urlpatterns = [
     ),
     path("submissions/", SubmissionCreateView.as_view(), name="v1-submission-create"),
     path("submissions/<str:external_id>/", SubmissionDetailView.as_view(), name="v1-submission-detail"),
+    path("submissions/<str:external_id>/file/", SubmissionFileView.as_view(), name="v1-submission-file"),
+    path("submissions/<str:external_id>/source/", SubmissionSourceView.as_view(), name="v1-submission-source"),
 ]

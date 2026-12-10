@@ -9,6 +9,7 @@ from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -429,6 +430,167 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
         self.assertEqual(history.data["count"], 2)
         self.assertEqual(history.data["submissions"][0]["external_id"], "platform:submission:1002")
         self.assertEqual(history.data["submissions"][1]["external_id"], "platform:submission:1001")
+
+    def test_submission_file_returns_original_code_only_to_owning_platform(self):
+        self.prepare_activity()
+        source = b"print('ola, mundo')\n"
+        with patch("core.serializers.StorageService") as upload_storage:
+            upload_storage.return_value.save_commit_file.return_value = (
+                "1/submission-source.py", "test-hash", "py"
+            )
+            submitted = self.submit(content=source)
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+
+        with patch("core.views.StorageService") as download_storage:
+            download_storage.return_value.open_commit_file.return_value = {
+                "Body": BytesIO(source),
+                "ContentLength": len(source),
+            }
+            url = "/api/v1/submissions/submission-1/file/"
+            response = self.http.get(url, **self.platform_headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
+            self.assertIn("inline", response["Content-Disposition"])
+            self.assertEqual(response["Content-Length"], str(len(source)))
+            self.assertEqual(b"".join(response.streaming_content), source)
+            download_storage.return_value.open_commit_file.assert_called_once_with(
+                "1/submission-source.py"
+            )
+
+            self.assertEqual(self.http.get(url).status_code, 403)
+            other_token = "other-platform-token"
+            ApiClient.objects.create(
+                name="Other platform",
+                api_key_hash=hash_api_key(other_token),
+                active=True,
+            )
+            self.assertEqual(
+                self.http.get(url, HTTP_X_API_KEY=other_token).status_code, 404
+            )
+            download_storage.return_value.open_commit_file.assert_called_once()
+
+            download_storage.return_value.open_commit_file.return_value = {
+                "Body": BytesIO(source),
+                "ContentLength": len(source),
+            }
+            preview_url = "/api/v1/submissions/submission-1/source/"
+            preview = self.http.get(preview_url, **self.platform_headers)
+            self.assertEqual(preview.status_code, 200, preview.data)
+            self.assertEqual(
+                preview.data,
+                {
+                    "external_id": "submission-1",
+                    "filename": "solution.py",
+                    "files": [{"path": "solution.py", "content": source.decode("utf-8")}],
+                    "omitted_files": [],
+                },
+            )
+            self.assertEqual(self.http.get(preview_url).status_code, 403)
+            self.assertEqual(
+                self.http.get(preview_url, HTTP_X_API_KEY=other_token).status_code, 404
+            )
+            self.assertEqual(download_storage.return_value.open_commit_file.call_count, 2)
+
+    def test_zip_source_preview_lists_code_and_bounds_expansion(self):
+        self.prepare_activity()
+        zip_file_type = AllowedFile.objects.create(
+            name="Makefile", extension="zip", compilable=True, available=True
+        )
+        AllowedFilesExercise.objects.create(
+            exercise_id=Exercise.objects.get().id, allowed_file_id=zip_file_type.id
+        )
+        archive_buffer = BytesIO()
+        with ZipFile(archive_buffer, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("Makefile", "all:\n\tgcc src/main.c -o main\n")
+            archive.writestr("src/main.c", "int main(void) { return 0; }\n")
+            archive.writestr("assets/image.png", b"\x89PNG\x00binary")
+        archive_bytes = archive_buffer.getvalue()
+
+        with patch("core.serializers.StorageService") as upload_storage:
+            upload_storage.return_value.save_commit_file.return_value = (
+                "1/source.zip", "test-hash", "zip"
+            )
+            submitted = self.http.post(
+                "/api/v1/submissions/",
+                {
+                    "external_id": "zip-submission",
+                    "activity_id": "activity-1",
+                    "participant_id": "student-1",
+                    "participant_name": "Ana Beatriz Lima",
+                    "file": SimpleUploadedFile("source.zip", archive_bytes),
+                },
+                format="multipart",
+                **self.platform_headers,
+            )
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+
+        with patch("core.views.StorageService") as download_storage:
+            download_storage.return_value.open_commit_file.return_value = {
+                "Body": BytesIO(archive_bytes),
+                "ContentLength": len(archive_bytes),
+            }
+            response = self.http.get(
+                "/api/v1/submissions/zip-submission/source/", **self.platform_headers
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["filename"], "source.zip")
+            self.assertEqual(
+                response.data["files"],
+                [
+                    {"path": "Makefile", "content": "all:\n\tgcc src/main.c -o main\n"},
+                    {"path": "src/main.c", "content": "int main(void) { return 0; }\n"},
+                ],
+            )
+            self.assertEqual(response.data["omitted_files"], ["assets/image.png"])
+
+        oversized_buffer = BytesIO()
+        with ZipFile(oversized_buffer, "w", ZIP_DEFLATED) as archive:
+            archive.writestr("src/large.c", b"x" * 2_100_000)
+        oversized_bytes = oversized_buffer.getvalue()
+        with patch("core.serializers.StorageService") as upload_storage:
+            upload_storage.return_value.save_commit_file.return_value = (
+                "1/large.zip", "second-hash", "zip"
+            )
+            submitted = self.http.post(
+                "/api/v1/submissions/",
+                {
+                    "external_id": "large-zip-submission",
+                    "activity_id": "activity-1",
+                    "participant_id": "student-1",
+                    "file": SimpleUploadedFile("large.zip", oversized_bytes),
+                },
+                format="multipart",
+                **self.platform_headers,
+            )
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+        with patch("core.views.StorageService") as download_storage:
+            download_storage.return_value.open_commit_file.return_value = {
+                "Body": BytesIO(oversized_bytes),
+                "ContentLength": len(oversized_bytes),
+            }
+            response = self.http.get(
+                "/api/v1/submissions/large-zip-submission/source/",
+                **self.platform_headers,
+            )
+            self.assertEqual(response.status_code, 413, response.data)
+
+    def test_submission_file_without_stored_key_returns_not_found(self):
+        self.prepare_activity()
+        with patch("core.serializers.StorageService") as upload_storage:
+            upload_storage.return_value.save_commit_file.return_value = (
+                "1/submission-source.py", "test-hash", "py"
+            )
+            submitted = self.submit()
+        self.assertEqual(submitted.status_code, 201, submitted.data)
+        submission = ApiSubmission.objects.get(external_id="submission-1")
+        Commit.objects.filter(id=submission.legacy_commit_id).update(aws_key=None)
+
+        with patch("core.views.StorageService") as download_storage:
+            response = self.http.get(
+                "/api/v1/submissions/submission-1/file/", **self.platform_headers
+            )
+        self.assertEqual(response.status_code, 404)
+        download_storage.assert_not_called()
 
     def test_banned_enrollment_is_never_reactivated(self):
         self.prepare_activity()

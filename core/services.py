@@ -101,6 +101,9 @@ class StorageService:
         self.client.put_object(Bucket=self.commits_bucket, Key=key, Body=uploaded_file, Metadata=metadata)
         return key, hash_time, extension
 
+    def open_commit_file(self, key):
+        return self.client.get_object(Bucket=self.commits_bucket, Key=key)
+
     @staticmethod
     def activity_attachment_key(exercise_id, kind, filename):
         folder = "exercisefiles" if kind == "statement" else "compilationfiles"

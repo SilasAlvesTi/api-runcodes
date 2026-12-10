@@ -1,5 +1,10 @@
+import mimetypes
+from pathlib import Path
+
+from botocore.exceptions import ClientError
 from django.http import FileResponse
 from rest_framework import generics
+from rest_framework.exceptions import NotFound
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -12,11 +17,13 @@ from .models import (
     ApiClass,
     ApiEnrollment,
     ApiSubmission,
+    Commit,
     Course,
     Enrollment,
     Offering,
     University,
 )
+from .preview import preview_files, read_original
 from .serializers import (
     ActivityCreateSerializer,
     ActivityAttachmentCreateSerializer,
@@ -40,6 +47,23 @@ def teacher_class_ids(request):
         role=ApiEnrollment.ROLE_TEACHER,
         participant__legacy_user_email__iexact=request.runcodes_teacher.email,
     ).values("classroom_id")
+
+
+def get_submission_file(request, external_id):
+    submission = generics.get_object_or_404(
+        ApiSubmission, client=request.api_client, external_id=external_id
+    )
+    commit = generics.get_object_or_404(Commit, id=submission.legacy_commit_id)
+    if not commit.aws_key:
+        raise NotFound("Submission file not found.")
+
+    try:
+        stored = StorageService().open_commit_file(commit.aws_key)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "404", "NotFound"}:
+            raise NotFound("Submission file not found.") from exc
+        raise
+    return submission, stored
 
 
 class HealthView(APIView):
@@ -312,3 +336,49 @@ class SubmissionDetailView(generics.RetrieveAPIView):
         return ApiSubmission.objects.select_related("activity", "participant").filter(
             client=self.request.api_client
         )
+
+
+class SubmissionFileView(APIView):
+    """Returns the original file sent in a submission owned by this platform."""
+
+    platform_token_only = True
+
+    def get(self, request, external_id):
+        submission, stored = get_submission_file(request, external_id)
+        filename = Path(submission.filename).name
+        guessed_type, _ = mimetypes.guess_type(filename)
+        is_text = guessed_type is not None and (
+            guessed_type.startswith("text/")
+            or guessed_type in {"application/json", "application/javascript", "application/xml"}
+        )
+        response = FileResponse(
+            stored["Body"],
+            as_attachment=not is_text,
+            filename=filename,
+            content_type="text/plain; charset=utf-8" if is_text else "application/octet-stream",
+        )
+        if stored.get("ContentLength") is not None:
+            response["Content-Length"] = str(stored["ContentLength"])
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
+class SubmissionSourceView(APIView):
+    """Returns text files in a submission in a form ready for a code viewer."""
+
+    platform_token_only = True
+
+    def get(self, request, external_id):
+        submission, stored = get_submission_file(request, external_id)
+        files, omitted_files = preview_files(submission.filename, read_original(stored))
+        response = Response(
+            {
+                "external_id": submission.external_id,
+                "filename": submission.filename,
+                "files": files,
+                "omitted_files": omitted_files,
+            }
+        )
+        response["Cache-Control"] = "private, no-store"
+        return response

@@ -1,55 +1,53 @@
-# Pré-requisitos e dados
+# Pré-requisitos e identificadores
 
-Antes da primeira chamada, cada parte do fluxo deve estar no sistema responsável por ela.
-
-## Responsabilidades
+## O que precisa existir antes da primeira chamada
 
 | Responsável | O que deve existir |
 | --- | --- |
-| Administrador da integração | Plataforma cadastrada no dashboard e token de plataforma emitido. |
-| Administrador do Run.codes | Universidade e disciplinas cadastradas. |
-| Professora | Conta confirmada e perfil de professora; a turma pode ser criada pela API ou pelo portal. |
-| Dashboard administrativo | Credencial docente emitida para a combinação plataforma + professora. |
-| Plataforma parceira | IDs estáveis para atividades, alunos, casos de teste e tentativas. |
+| Administrador do Run.codes | Universidade e disciplinas cadastradas no portal. |
+| Docente | Conta confirmada no Run.codes, com perfil de professor(a), na universidade da disciplina. |
+| Administrador da integração | Plataforma cadastrada no painel administrativo, com uma chave `X-API-Key` emitida. |
+| Administrador da integração | Credencial `X-Teacher-Token` emitida para a combinação plataforma + docente. |
+| Plataforma parceira | Um esquema de IDs estáveis para turmas, atividades, anexos, casos de teste, alunos e submissões. |
 
-## Dados que a plataforma escolhe
+A turma **não** precisa existir: ela pode ser criada pela API ou criada no portal e depois vinculada.
 
-A plataforma é dona dos identificadores `external_id`. Eles são strings com até 255 caracteres. IDs de turma, atividade, aluno e submissão são únicos dentro da plataforma; o ID de caso de teste é único dentro de cada atividade.
+## Identificadores da plataforma (`external_id`)
 
-| Dado | Exemplo | Regra |
+A plataforma escolhe os identificadores dos recursos que cria. Eles são strings de até 255 caracteres e são a forma de referenciar o recurso em todas as chamadas seguintes.
+
+| Recurso | Exemplo | Escopo de unicidade |
 | --- | --- | --- |
-| ID da turma | `platform:class:eda-2026-a` | Um ID por turma criada pela API. |
-| ID da atividade | `platform:activity:algorithms:42` | Um ID por atividade. |
-| ID do caso de teste | `platform:case:42:public-1` | Único dentro da atividade. |
-| ID do aluno | `platform:student:20261234` | Estável entre todas as entregas do aluno na plataforma e associado a uma universidade. |
-| ID da submissão | `platform:submission:98765` | Uma nova tentativa exige um novo ID. |
+| Turma | `fctool:class:eda-2026-a` | Plataforma |
+| Atividade | `fctool:activity:42` | Plataforma |
+| Anexo | `fctool:attachment:42:enunciado` | Atividade |
+| Caso de teste | `fctool:case:42:1` | Atividade |
+| Aluno | `fctool:student:20261234` | Plataforma |
+| Submissão | `fctool:submission:98765` | Plataforma |
 
-!!! warning "Não reutilize IDs de submissão"
+Regras práticas:
 
-    Repetir um `external_id` de submissão retorna a tentativa já criada; não gera uma nova correção. Gere um ID novo a cada entrega do aluno.
+- **Não use `/`** nos IDs. Vários IDs aparecem no caminho da URL (`/activities/{activity_id}/`) e uma barra, mesmo codificada como `%2F`, impede o roteamento. Caracteres como `:`, `-`, `_` e `.` funcionam sem codificação; outros caracteres reservados (espaço, `?`, `#`, `%`) precisam ser codificados na URL.
+- **IDs são chaves de idempotência.** Repetir uma criação com o mesmo ID e os mesmos dados devolve o recurso existente; com dados diferentes, devolve `409`. Veja [Idempotência](reference/errors.md#idempotencia).
+- **Cada tentativa do aluno precisa de um ID de submissão novo.** Reutilizar o ID devolve a tentativa antiga e não gera nova correção.
+- **O ID do aluno deve ser o mesmo em todas as turmas da mesma universidade.** O aluno fica associado à universidade da primeira entrega.
 
-## Dados obtidos da API
+## Identificadores obtidos da API
 
-| Dado | Origem | Uso posterior |
+| Dado | Onde obter | Para que serve |
 | --- | --- | --- |
-| `course_id` | `GET /runcodes/courses/` | Escolher a disciplina para criar uma turma. |
-| `class.external_id` | `POST /runcodes/classes/` | Enviar como `class_id` ao criar a atividade. |
-| `runcodes_class_id` | `GET /runcodes/classes/` | Escolher uma turma criada no portal, se for usar o vínculo de turma existente. |
-| `class.external_id` | `POST /runcodes/classes/link/` | Enviar como `class_id` ao criar a atividade vinculada. |
-| Tipos de arquivo | `GET /allowed-files/` | Preencher `allowed_files` ao criar a atividade. |
-| Resultado da submissão | `GET /submissions/{external_id}/` | Exibir nota e feedback na plataforma. |
+| `course_id` | [`GET /runcodes/courses/`](reference/endpoints.md#listar-disciplinas) | Criar uma turma. |
+| `runcodes_class_id` | [`GET /runcodes/classes/`](reference/endpoints.md#listar-turmas-da-docente) | Vincular uma turma criada no portal. |
+| `class.external_id` | [`POST /runcodes/classes/`](reference/endpoints.md#criar-turma) ou [`POST /runcodes/classes/link/`](reference/endpoints.md#vincular-turma-existente) | Enviar como `class_id` ao criar atividades. |
+| Tipos de arquivo | [`GET /allowed-files/`](reference/endpoints.md#listar-tipos-de-arquivo) | Preencher `allowed_files` da atividade. |
 
-## Modelo de autorização
+## Tokens
 
-Há dois tokens, com finalidades diferentes:
+A integração usa dois tokens, emitidos no painel administrativo:
 
 ```text
-X-API-Key        identifica a plataforma e separa seus dados
-X-Teacher-Token  autoriza ações ligadas à estrutura acadêmica da professora
+X-API-Key        identifica a plataforma; exigido em todas as rotas, exceto /health/
+X-Teacher-Token  identifica a docente; exigido nas rotas de disciplinas, turmas e criação de atividade
 ```
 
-O token da professora é necessário para consultar disciplinas e turmas, criar ou vincular turmas e criar exercícios. Após a criação da atividade, o token da plataforma basta para criar casos, enviar arquivos e consultar resultados.
-
-A plataforma deve guardar os tokens somente no seu servidor, nunca no navegador do aluno. A API não oferece endpoint para recuperar um token perdido: o administrador precisa emitir outro no dashboard. Trocar o token não apaga os recursos já vinculados à mesma plataforma.
-
-Consulte [Autenticação](authentication.md) para o contrato completo.
+Os tokens devem ficar **somente no servidor** da plataforma, nunca no navegador ou no aplicativo do aluno. Detalhes em [Autenticação](authentication.md).

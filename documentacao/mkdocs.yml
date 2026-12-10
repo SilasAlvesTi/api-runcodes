@@ -52,13 +52,14 @@ markdown_extensions:
 nav:
   - Visão geral: index.md
   - Começar:
-      - Pré-requisitos e dados: getting-started.md
+      - Pré-requisitos e identificadores: getting-started.md
       - Autenticação: authentication.md
       - Fluxo de integração: workflow.md
   - Implementar:
-      - Atividades e casos de teste: guides/activities.md
+      - Disciplinas e turmas: guides/classes.md
+      - Atividades, anexos e casos de teste: guides/activities.md
       - Submissões de alunos: guides/submissions.md
-      - Consultar resultados: guides/results.md
+      - Resultados e código enviado: guides/results.md
   - Referência HTTP:
       - Endpoints: reference/endpoints.md
       - Erros, limites e idempotência: reference/errors.md
