@@ -485,7 +485,8 @@ Guias: [Submissões de alunos](../guides/submissions.md) e [Resultados](../guide
         "memory_used": 1024,
         "error": "",
         "show_user_output": true,
-        "user_output": "5\n"
+        "user_output": "5\n",
+        "user_output_available": true
       }
     ]
   }

@@ -1,16 +1,20 @@
 import hashlib
+import io
+import logging
 import mimetypes
 import time
 import unicodedata
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 import boto3
 from botocore.client import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 
 
 COMPILABLE_EXERCISE_TYPES = {0, 2}
+logger = logging.getLogger(__name__)
 
 
 def ascii_metadata(value):
@@ -19,7 +23,7 @@ def ascii_metadata(value):
 
 
 class StorageService:
-    def __init__(self):
+    def __init__(self, *, ensure_buckets=False):
         self.client = boto3.client(
             "s3",
             endpoint_url=settings.RUNCODES_S3_ENDPOINT,
@@ -29,7 +33,8 @@ class StorageService:
             config=Config(s3={"addressing_style": "path"}),
         )
         self.bucket_prefix = settings.RUNCODES_S3_BUCKET_PREFIX
-        self.ensure_buckets()
+        if ensure_buckets:
+            self.ensure_buckets()
 
     @property
     def commits_bucket(self):
@@ -103,6 +108,71 @@ class StorageService:
 
     def open_commit_file(self, key):
         return self.client.get_object(Bucket=self.commits_bucket, Key=key)
+
+    def get_commit_outputs(self, commit_id, case_ids):
+        """Read permitted case outputs from the compiler's single ZIP object.
+
+        The compiler stores stdout in ``{commit_id}.zip`` in the outputfiles
+        bucket, while the legacy PostgreSQL result rows only contain status
+        and metrics. Missing or unreadable output is deliberately treated as
+        unavailable so a storage outage does not hide an otherwise valid
+        submission result.
+        """
+        requested_ids = {int(case_id) for case_id in case_ids}
+        if not requested_ids:
+            return {}
+
+        max_zip_bytes = int(getattr(settings, "RUNCODES_OUTPUT_ZIP_MAX_BYTES", 50 * 1024 * 1024))
+        max_output_bytes = int(getattr(settings, "RUNCODES_OUTPUT_MAX_BYTES", 2 * 1024 * 1024))
+        key = "{}.zip".format(int(commit_id))
+        try:
+            stored = self.client.get_object(Bucket=self.outputfiles_bucket, Key=key)
+            content_length = stored.get("ContentLength")
+            if content_length is not None and content_length > max_zip_bytes:
+                logger.warning("Ignoring oversized output archive for commit %s", commit_id)
+                return {}
+            archive_bytes = stored["Body"].read(max_zip_bytes + 1)
+            if len(archive_bytes) > max_zip_bytes:
+                logger.warning("Ignoring oversized output archive for commit %s", commit_id)
+                return {}
+        except (BotoCoreError, ClientError, OSError, ValueError):
+            logger.warning("Could not read output archive for commit %s", commit_id, exc_info=True)
+            return {}
+
+        outputs = {}
+        try:
+            with ZipFile(io.BytesIO(archive_bytes)) as archive:
+                entries = {
+                    "{}.output".format(case_id): case_id
+                    for case_id in requested_ids
+                }
+                for info in archive.infolist():
+                    case_id = entries.get(info.filename)
+                    if case_id is None or info.is_dir():
+                        continue
+                    if info.file_size > max_output_bytes:
+                        logger.warning(
+                            "Ignoring oversized output for commit %s case %s",
+                            commit_id,
+                            case_id,
+                        )
+                        continue
+                    try:
+                        content = archive.read(info)
+                    except (OSError, ValueError, BadZipFile):
+                        logger.warning(
+                            "Could not read output for commit %s case %s",
+                            commit_id,
+                            case_id,
+                            exc_info=True,
+                        )
+                        continue
+                    if len(content) > max_output_bytes:
+                        continue
+                    outputs[case_id] = content.decode("utf-8", errors="replace")
+        except (BadZipFile, OSError, ValueError):
+            logger.warning("Invalid output archive for commit %s", commit_id, exc_info=True)
+        return outputs
 
     @staticmethod
     def activity_attachment_key(exercise_id, kind, filename):

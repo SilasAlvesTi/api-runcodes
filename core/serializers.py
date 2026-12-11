@@ -744,20 +744,28 @@ class CommitCaseResultSerializer(serializers.Serializer):
     error = serializers.CharField(allow_blank=True)
     show_user_output = serializers.SerializerMethodField()
     user_output = serializers.SerializerMethodField()
+    user_output_available = serializers.SerializerMethodField()
+
+    def _case(self, result):
+        return self.context.get("legacy_cases", {}).get(result.exercise_case_id)
 
     def get_test_case_id(self, result):
-        test_case = ApiTestCase.objects.filter(legacy_exercise_case_id=result.exercise_case_id).first()
+        test_case = self.context.get("api_cases", {}).get(result.exercise_case_id)
         return test_case.external_id if test_case else str(result.exercise_case_id)
 
     def get_show_user_output(self, result):
-        test_case = ExerciseCase.objects.filter(id=result.exercise_case_id).first()
-        return bool(test_case and test_case.show_user_output)
+        test_case = self._case(result)
+        return bool(test_case and test_case.show_user_output is True)
 
     def get_user_output(self, result):
-        test_case = ExerciseCase.objects.filter(id=result.exercise_case_id).first()
-        if not test_case or not test_case.show_user_output:
+        if not self.get_show_user_output(result):
             return None
-        return result.output
+        return self.context.get("user_outputs", {}).get(result.exercise_case_id)
+
+    def get_user_output_available(self, result):
+        if not self.get_show_user_output(result):
+            return False
+        return result.exercise_case_id in self.context.get("user_outputs", {})
 
 
 class SubmissionSerializer(serializers.ModelSerializer):
@@ -773,6 +781,32 @@ class SubmissionSerializer(serializers.ModelSerializer):
     def get_result(self, submission):
         commit = Commit.objects.get(id=submission.legacy_commit_id)
         case_results = CommitExerciseCase.objects.filter(commit_id=commit.id).order_by("exercise_case_id")
+        case_ids = [result.exercise_case_id for result in case_results]
+        legacy_cases = {
+            case.id: case
+            for case in ExerciseCase.objects.filter(
+                exercise_id=submission.activity.legacy_exercise_id,
+                id__in=case_ids,
+            )
+        }
+        api_cases = {
+            case.legacy_exercise_case_id: case
+            for case in ApiTestCase.objects.filter(
+                activity=submission.activity,
+                legacy_exercise_case_id__in=case_ids,
+            )
+        }
+        permitted_case_ids = [
+            case_id
+            for case_id, case in legacy_cases.items()
+            if case.show_user_output is True
+        ]
+        user_outputs = StorageService().get_commit_outputs(commit.id, permitted_case_ids)
+        serializer_context = {
+            "legacy_cases": legacy_cases,
+            "api_cases": api_cases,
+            "user_outputs": user_outputs,
+        }
         return {
             "status": commit.status,
             "corrects": commit.corrects,
@@ -780,7 +814,9 @@ class SubmissionSerializer(serializers.ModelSerializer):
             "compiled": commit.compiled,
             "compiled_message": commit.compiled_message,
             "compiled_error": commit.compiled_error,
-            "cases": CommitCaseResultSerializer(case_results, many=True).data,
+            "cases": CommitCaseResultSerializer(
+                case_results, many=True, context=serializer_context
+            ).data,
         }
 
 
