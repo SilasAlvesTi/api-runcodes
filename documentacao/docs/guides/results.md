@@ -30,7 +30,9 @@ X-API-Key: <chave-da-plataforma>
         "status_message": "",
         "cpu_time": "0.0040",
         "memory_used": 1024,
-        "error": ""
+        "error": "",
+        "show_user_output": true,
+        "user_output": "5\n"
       }
     ]
   }
@@ -78,6 +80,8 @@ X-API-Key: <chave-da-plataforma>
 | `cpu_time` | string decimal | Tempo de CPU em segundos, com 4 casas (`"0.0040"`). |
 | `memory_used` | inteiro | Memória usada, como informada pelo motor. |
 | `error` | string | Erro de execução do caso, quando houver. |
+| `show_user_output` | booleano | Se a saída produzida pode ser exibida ao aluno. |
+| `user_output` | string ou `null` | Saída produzida pelo aluno quando `show_user_output` é `true`; caso contrário, `null`. |
 
 Ao mostrar resultados ao aluno, respeite as opções `show_input`, `show_expected_output` e `show_user_output` definidas em cada caso de teste.
 

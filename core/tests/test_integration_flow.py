@@ -347,6 +347,7 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
                     "input": "2 3\n",
                     "expected_output": "5\n",
                     "timeout_seconds": 5,
+                    "show_user_output": True,
                 },
                 format="json",
                 **self.platform_headers,
@@ -420,6 +421,8 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
         self.assertEqual(result.data["result"]["score"], Decimal("10.00"))
         self.assertEqual(result.json()["result"]["score"], 10.0)
         self.assertEqual(result.data["result"]["cases"][0]["test_case_id"], "platform:case:sum-1:1")
+        self.assertTrue(result.data["result"]["cases"][0]["show_user_output"])
+        self.assertEqual(result.data["result"]["cases"][0]["user_output"], "5\n")
 
         history = self.http.get(
             "/api/v1/activities/platform:activity:sum-1/submissions/",
