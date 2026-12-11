@@ -101,6 +101,21 @@ def api_file_download(path):
         raise RuntimeError("Não foi possível baixar o anexo: {}".format(error.reason))
 
 
+def format_submission_result(result):
+    """Show the structured result and any permitted output from each test case."""
+    message = json.dumps(result, ensure_ascii=False, indent=2)
+    outputs = [
+        (case.get("test_case_id"), case.get("user_output"))
+        for case in result.get("cases", [])
+        if case.get("show_user_output") and case.get("user_output") is not None
+    ]
+    if outputs:
+        message += "\n\nSaída produzida pelo aluno:"
+        for test_case_id, output in outputs:
+            message += "\n\nCaso {}:\n{}".format(test_case_id, output)
+    return message
+
+
 def integration_headers(teacher_required=True):
     if not INTEGRATION["platform_token"]:
         raise RuntimeError("Configure o token da plataforma antes de usar o Run.codes.")
@@ -697,7 +712,7 @@ class FCToolHandler(BaseHTTPRequestHandler):
                     result = api_request("GET", "/submissions/{}/".format(submission_id), teacher_required=False)
                     if result["result"]["status"] in [5, 6, 7, 9]:
                         break
-                self.send_html(student_page(user, "Resultado da correção:\n" + json.dumps(result["result"], ensure_ascii=False, indent=2)))
+                self.send_html(student_page(user, "Resultado da correção:\n" + format_submission_result(result["result"])))
             except RuntimeError as error:
                 self.send_html(student_page(user, error=str(error)), 400)
             return

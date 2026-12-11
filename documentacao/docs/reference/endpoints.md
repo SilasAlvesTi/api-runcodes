@@ -483,7 +483,9 @@ Guias: [Submissões de alunos](../guides/submissions.md) e [Resultados](../guide
         "status_message": "",
         "cpu_time": "0.0040",
         "memory_used": 1024,
-        "error": ""
+        "error": "",
+        "show_user_output": true,
+        "user_output": "5\n"
       }
     ]
   }

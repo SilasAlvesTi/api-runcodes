@@ -742,10 +742,22 @@ class CommitCaseResultSerializer(serializers.Serializer):
     cpu_time = serializers.DecimalField(source="cputime", max_digits=15, decimal_places=4)
     memory_used = serializers.IntegerField(source="memused")
     error = serializers.CharField(allow_blank=True)
+    show_user_output = serializers.SerializerMethodField()
+    user_output = serializers.SerializerMethodField()
 
     def get_test_case_id(self, result):
         test_case = ApiTestCase.objects.filter(legacy_exercise_case_id=result.exercise_case_id).first()
         return test_case.external_id if test_case else str(result.exercise_case_id)
+
+    def get_show_user_output(self, result):
+        test_case = ExerciseCase.objects.filter(id=result.exercise_case_id).first()
+        return bool(test_case and test_case.show_user_output)
+
+    def get_user_output(self, result):
+        test_case = ExerciseCase.objects.filter(id=result.exercise_case_id).first()
+        if not test_case or not test_case.show_user_output:
+            return None
+        return result.output
 
 
 class SubmissionSerializer(serializers.ModelSerializer):
