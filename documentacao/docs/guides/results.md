@@ -32,7 +32,8 @@ X-API-Key: <chave-da-plataforma>
         "memory_used": 1024,
         "error": "",
         "show_user_output": true,
-        "user_output": "5\n"
+        "user_output": "5\n",
+        "user_output_available": true
       }
     ]
   }
@@ -81,9 +82,12 @@ X-API-Key: <chave-da-plataforma>
 | `memory_used` | inteiro | Memória usada, como informada pelo motor. |
 | `error` | string | Erro de execução do caso, quando houver. |
 | `show_user_output` | booleano | Se a saída produzida pode ser exibida ao aluno. |
-| `user_output` | string ou `null` | Saída produzida pelo aluno quando `show_user_output` é `true`; caso contrário, `null`. |
+| `user_output` | string ou `null` | Saída produzida pelo aluno quando autorizada e recuperada do armazenamento; caso contrário, `null`. |
+| `user_output_available` | booleano | `true` quando a saída foi autorizada e recuperada, inclusive quando é uma string vazia. `false` indica caso oculto, arquivo ausente ou armazenamento temporariamente indisponível. |
 
 Ao mostrar resultados ao aluno, respeite as opções `show_input`, `show_expected_output` e `show_user_output` definidas em cada caso de teste.
+
+As saídas produzidas são recuperadas do arquivo ZIP da submissão no armazenamento do Run.codes. A API lê no máximo 50 MiB por ZIP e 2 MiB por saída individual, sem extrair arquivos para o disco. Durante a execução, antes de o ZIP existir, ou quando o arquivo estiver indisponível, os demais dados do resultado continuam sendo retornados e `user_output_available` fica `false`.
 
 ## Histórico de um aluno na atividade
 

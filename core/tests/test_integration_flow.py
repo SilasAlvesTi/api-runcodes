@@ -414,25 +414,46 @@ class CompleteIntegrationFlowTest(TransactionTestCase):
             status_message="",
             error="",
         )
-        result = self.http.get(
-            "/api/v1/submissions/platform:submission:1001/", **self.platform_headers
-        )
+        case_id = ExerciseCase.objects.get().id
+        with patch(
+            "core.serializers.StorageService.get_commit_outputs",
+            return_value={case_id: "5\n"},
+        ) as get_outputs:
+            result = self.http.get(
+                "/api/v1/submissions/platform:submission:1001/", **self.platform_headers
+            )
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.data["result"]["score"], Decimal("10.00"))
         self.assertEqual(result.json()["result"]["score"], 10.0)
         self.assertEqual(result.data["result"]["cases"][0]["test_case_id"], "platform:case:sum-1:1")
         self.assertTrue(result.data["result"]["cases"][0]["show_user_output"])
         self.assertEqual(result.data["result"]["cases"][0]["user_output"], "5\n")
+        self.assertTrue(result.data["result"]["cases"][0]["user_output_available"])
+        get_outputs.assert_called_once_with(commit.id, [case_id])
 
-        history = self.http.get(
-            "/api/v1/activities/platform:activity:sum-1/submissions/",
-            {"participant_id": "platform:student:1234"},
-            **self.platform_headers,
-        )
+        with patch(
+            "core.serializers.StorageService.get_commit_outputs",
+            return_value={case_id: "5\n"},
+        ):
+            history = self.http.get(
+                "/api/v1/activities/platform:activity:sum-1/submissions/",
+                {"participant_id": "platform:student:1234"},
+                **self.platform_headers,
+            )
         self.assertEqual(history.status_code, 200)
         self.assertEqual(history.data["count"], 2)
         self.assertEqual(history.data["submissions"][0]["external_id"], "platform:submission:1002")
         self.assertEqual(history.data["submissions"][1]["external_id"], "platform:submission:1001")
+        self.assertTrue(
+            history.data["submissions"][1]["result"]["cases"][0]["show_user_output"]
+        )
+        self.assertEqual(
+            history.data["submissions"][1]["result"]["cases"][0]["user_output"],
+            "5\n",
+        )
+        self.assertTrue(
+            history.data["submissions"][1]["result"]["cases"][0]["user_output_available"]
+        )
 
     def test_submission_file_returns_original_code_only_to_owning_platform(self):
         self.prepare_activity()
